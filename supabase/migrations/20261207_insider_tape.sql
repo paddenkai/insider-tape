@@ -1,0 +1,4 @@
+-- Applied to the Big Kahuna project on 2026-12-07 (see migrations mini_terminal_insider_v1, mini_terminal_trigger).
+-- Kept here for reference; tables: sec_tickers, insider_filings, insider_trades
+-- views: insider_clusters, insider_ticker_summary; functions: insider_claim, trigger_terminal
+-- cron: terminal-ingest (*/3), terminal-tickers (daily), terminal-prune (weekly)

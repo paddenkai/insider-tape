@@ -1,0 +1,636 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Insider Tape</title>
+<meta name="description" content="Insider buying and selling from SEC Form 4 filings, plus company filings by ticker.">
+<meta name="theme-color" content="#E9EEE6">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..900&display=swap" rel="stylesheet">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231E4A37'/%3E%3Cpath d='M7 21l6-6 4 4 8-9' stroke='%23E9EEE6' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+:root {
+  --paper: #E9EEE6;
+  --sheet: #F5F7F2;
+  --ink: #1B2A22;
+  --ink-2: #4F5E55;
+  --ink-3: #7F8B83;
+  --rule: #CDD6CC;
+  --buy: #1E6B45;
+  --buy-wash: #D5E7DA;
+  --sell: #8E2F2B;
+  --sell-wash: #F0DAD6;
+  --gold: #A27B22;
+  --gold-wash: #F1E6C6;
+  --focus: #2F6FB3;
+  --radius: 10px;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #121A15; --sheet: #19231D; --ink: #E3EAE3; --ink-2: #A8B5AC; --ink-3: #78867D;
+    --rule: #2A372F; --buy: #5CC38D; --buy-wash: #1C3628; --sell: #E2786F; --sell-wash: #3A2220;
+    --gold: #D9B45A; --gold-wash: #3A3119; --focus: #7FB0E8; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #121A15; --sheet: #19231D; --ink: #E3EAE3; --ink-2: #A8B5AC; --ink-3: #78867D;
+  --rule: #2A372F; --buy: #5CC38D; --buy-wash: #1C3628; --sell: #E2786F; --sell-wash: #3A2220;
+  --gold: #D9B45A; --gold-wash: #3A3119; --focus: #7FB0E8; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: Archivo, system-ui, sans-serif; font-size: 15px; line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+a { color: inherit; }
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+
+.wrap { max-width: 980px; margin: 0 auto; padding: 0 16px; }
+
+/* ---------- masthead ---------- */
+header.top { padding: 18px 0 0; }
+.bar { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.brand {
+  font-stretch: 125%; font-weight: 850; font-size: 22px; letter-spacing: -0.01em;
+  text-decoration: none; display: flex; align-items: center; gap: 10px; margin-right: auto;
+}
+.brand svg { width: 26px; height: 26px; }
+.search { position: relative; flex: 1 1 260px; max-width: 360px; }
+.search input {
+  width: 100%; padding: 10px 14px 10px 38px; border-radius: 999px;
+  border: 1px solid var(--rule); background: var(--sheet); font-size: 15px;
+}
+.search input::placeholder { color: var(--ink-3); }
+.search svg { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: var(--ink-3); }
+.suggest {
+  position: absolute; z-index: 5; left: 0; right: 0; top: calc(100% + 6px); margin: 0; padding: 6px;
+  list-style: none; background: var(--sheet); border: 1px solid var(--rule); border-radius: 12px;
+  box-shadow: 0 10px 30px rgba(20, 40, 30, .14); max-height: 320px; overflow: auto;
+}
+.suggest li { padding: 8px 10px; border-radius: 8px; cursor: pointer; display: flex; gap: 12px; align-items: baseline; }
+.suggest li[aria-selected="true"], .suggest li:hover { background: var(--buy-wash); }
+.suggest b { font-stretch: 125%; font-weight: 800; min-width: 64px; }
+.suggest span { color: var(--ink-2); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+nav.views { display: flex; gap: 4px; margin-top: 18px; border-bottom: 1px solid var(--rule); overflow-x: auto; scrollbar-width: none; }
+nav.views a {
+  padding: 10px 14px 11px; text-decoration: none; color: var(--ink-2); font-weight: 560;
+  border-bottom: 2.5px solid transparent; margin-bottom: -1px; white-space: nowrap;
+}
+nav.views a[aria-current="page"] { color: var(--ink); border-color: var(--ink); }
+nav.views a .n { color: var(--ink-3); font-weight: 450; margin-left: 4px; }
+
+/* ---------- controls ---------- */
+.controls { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; padding: 14px 0 6px; color: var(--ink-2); font-size: 14px; }
+.seg { display: inline-flex; background: var(--sheet); border: 1px solid var(--rule); border-radius: 999px; padding: 2px; }
+.seg button { border: 0; background: none; padding: 5px 12px; border-radius: 999px; cursor: pointer; color: var(--ink-2); font-size: 13.5px; }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.check { display: inline-flex; gap: 7px; align-items: center; cursor: pointer; }
+.check input { accent-color: var(--buy); width: 16px; height: 16px; margin: 0; }
+.blurb { color: var(--ink-2); font-size: 14px; margin: 8px 0 0; max-width: 64ch; }
+
+/* ---------- tape rows ---------- */
+.tape { list-style: none; margin: 8px 0 40px; padding: 0; }
+.row {
+  display: grid; grid-template-columns: 128px 1fr 150px; gap: 4px 18px; align-items: center;
+  padding: 14px 4px; border-bottom: 1px solid var(--rule);
+}
+.tick {
+  font-stretch: 125%; font-weight: 900; font-size: 26px; line-height: 1; letter-spacing: -0.02em;
+  text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.tick:hover { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
+.tick small { display: block; font-stretch: 100%; font-weight: 450; font-size: 12.5px; letter-spacing: 0; color: var(--ink-2); margin-top: 6px; overflow: hidden; text-overflow: ellipsis; }
+.who { min-width: 0; }
+.who .name { font-weight: 640; }
+.who .role { color: var(--ink-2); }
+.who .what { color: var(--ink-2); font-size: 14px; margin-top: 2px; }
+.tag {
+  display: inline-block; font-size: 11.5px; font-weight: 600; padding: 1px 7px; border-radius: 999px;
+  vertical-align: 1px; margin-left: 6px; background: var(--rule); color: var(--ink-2);
+}
+.tag.plan { background: var(--rule); }
+.tag.first { background: var(--gold-wash); color: var(--gold); }
+.amt { text-align: right; }
+.amt .v { font-weight: 760; font-size: 18px; font-stretch: 110%; }
+.amt .when { color: var(--ink-3); font-size: 12.5px; margin-top: 2px; }
+.buy .v { color: var(--buy); }
+.sell .v { color: var(--sell); }
+.meter { height: 4px; border-radius: 2px; background: var(--rule); margin: 6px 0 0 auto; width: 100%; overflow: hidden; }
+.meter i { display: block; height: 100%; margin-left: auto; border-radius: 2px; }
+.buy .meter i { background: var(--buy); }
+.sell .meter i { background: var(--sell); }
+
+/* clusters */
+.row.cluster .amt .v { color: var(--buy); }
+.count {
+  display: inline-flex; align-items: center; gap: 6px; font-weight: 700; color: var(--gold);
+  background: var(--gold-wash); padding: 2px 10px 2px 8px; border-radius: 999px; font-size: 13px;
+}
+.count svg { width: 14px; height: 14px; }
+
+.empty { padding: 48px 8px; text-align: center; color: var(--ink-2); }
+.empty h3 { color: var(--ink); font-weight: 700; margin: 0 0 6px; font-size: 18px; }
+.empty p { margin: 0 auto; max-width: 44ch; }
+.more { display: block; margin: 0 auto 40px; padding: 10px 18px; border-radius: 999px; border: 1px solid var(--rule); background: var(--sheet); cursor: pointer; }
+.status { color: var(--ink-3); font-size: 12.5px; padding: 0 4px 30px; }
+
+/* ---------- ticker page ---------- */
+.co { padding: 22px 0 6px; display: grid; grid-template-columns: 1fr auto; gap: 8px 20px; align-items: end; }
+.co h1 { margin: 0; font-stretch: 125%; font-weight: 900; font-size: clamp(44px, 9vw, 76px); line-height: .9; letter-spacing: -0.03em; }
+.co .nm { font-size: 17px; font-weight: 560; margin-top: 10px; }
+.co .meta { color: var(--ink-2); font-size: 13.5px; margin-top: 2px; }
+.star {
+  border: 1px solid var(--rule); background: var(--sheet); border-radius: 999px; padding: 8px 14px 8px 12px;
+  display: inline-flex; gap: 7px; align-items: center; cursor: pointer; font-weight: 600; font-size: 14px;
+}
+.star svg { width: 16px; height: 16px; }
+.star[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+
+.balance { margin: 22px 0 8px; }
+.balance .lab { display: flex; justify-content: space-between; font-size: 14px; color: var(--ink-2); gap: 12px; }
+.balance .lab b { color: var(--ink); font-weight: 700; }
+.balance .lab .b b { color: var(--buy); }
+.balance .lab .s b { color: var(--sell); }
+.tug { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--rule); margin-top: 8px; }
+.tug .b { background: var(--buy); }
+.tug .s { background: var(--sell); }
+.verdict { font-size: 15px; margin: 10px 0 0; }
+
+h2.sec { font-size: 17px; font-weight: 720; margin: 34px 0 4px; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+h2.sec span { font-size: 13px; font-weight: 450; color: var(--ink-2); }
+
+table.hist { width: 100%; border-collapse: collapse; font-size: 14px; }
+.hist th { text-align: left; font-weight: 560; color: var(--ink-3); font-size: 12.5px; padding: 8px 8px 6px; border-bottom: 1px solid var(--rule); }
+.hist td:first-child { white-space: nowrap; }
+.hist td { padding: 9px 8px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+.hist .r { text-align: right; }
+.hist .code { font-weight: 640; white-space: nowrap; }
+.hist .code.P { color: var(--buy); }
+.hist .code.S { color: var(--sell); }
+.hist .code.o { color: var(--ink-2); font-weight: 500; }
+.hist .sub { color: var(--ink-3); font-size: 12.5px; }
+
+.filings { list-style: none; margin: 0; padding: 0; }
+.filings li { display: grid; grid-template-columns: 92px 1fr auto; gap: 14px; padding: 11px 4px; border-bottom: 1px solid var(--rule); align-items: baseline; }
+.form { font-weight: 800; font-stretch: 112%; font-size: 13.5px; }
+.form.hot { color: var(--gold); }
+.filings .d { color: var(--ink-3); font-size: 13px; white-space: nowrap; }
+.filings .t a { text-decoration: none; font-weight: 560; }
+.filings .t a:hover { text-decoration: underline; }
+.filings .t div { color: var(--ink-2); font-size: 13.5px; }
+
+.back { display: inline-flex; gap: 6px; align-items: center; color: var(--ink-2); text-decoration: none; font-size: 14px; margin-top: 18px; }
+.skel { height: 64px; border-bottom: 1px solid var(--rule); background: linear-gradient(90deg, transparent, var(--sheet), transparent) 0 0 / 200% 100%; animation: sh 1.2s linear infinite; }
+@keyframes sh { to { background-position: -200% 0; } }
+.err { background: var(--sell-wash); color: var(--sell); border-radius: var(--radius); padding: 12px 14px; margin: 16px 0; font-size: 14px; }
+
+footer { margin-top: 24px; color: var(--ink-3); font-size: 12.5px; padding: 10px 0 40px; border-top: 1px solid var(--rule); }
+footer a { color: var(--ink-2); }
+
+@media (max-width: 640px) {
+  .row { grid-template-columns: 1fr auto; padding: 14px 0; }
+  .row .tick { grid-column: 1; }
+  .row .amt { grid-column: 2; grid-row: 1; }
+  .row .who { grid-column: 1 / -1; }
+  .tick { font-size: 23px; }
+  .tick small { display: none; }
+  .meter { width: 90px; }
+  .hist .hide-sm { display: none; }
+  .filings li { grid-template-columns: 74px 1fr; }
+  .filings .d { grid-column: 2; }
+  .co { grid-template-columns: 1fr; }
+  .co .star { justify-self: start; }
+}
+@media (prefers-reduced-motion: reduce) { .skel { animation: none; } }
+</style>
+</head>
+<body>
+<header class="top wrap">
+  <div class="bar">
+    <a class="brand" href="#/buys" aria-label="Insider Tape home">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="currentColor"/><path d="M7 21l6-6 4 4 8-9" stroke="var(--paper)" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      Insider Tape
+    </a>
+    <form class="search" role="search" id="searchForm" autocomplete="off">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <input id="q" type="search" placeholder="Look up a ticker or company" aria-label="Look up a ticker or company" aria-autocomplete="list" aria-controls="sugg" spellcheck="false">
+      <ul class="suggest" id="sugg" role="listbox" hidden></ul>
+    </form>
+  </div>
+  <nav class="views" aria-label="Views">
+    <a href="#/buys" data-view="buys">Buys</a>
+    <a href="#/clusters" data-view="clusters">Clusters</a>
+    <a href="#/sells" data-view="sells">Sells</a>
+    <a href="#/watch" data-view="watch">Watchlist <span class="n" id="watchN"></span></a>
+  </nav>
+</header>
+
+<main class="wrap" id="main"></main>
+
+<footer class="wrap">
+  Data from SEC EDGAR Form 4 filings, usually posted within two business days of the trade. Not investment advice.
+  <span id="fresh"></span>
+</footer>
+
+<script>
+// ---------- config ----------
+const SUPABASE_URL = "https://xthugqvchaibpynitfnb.supabase.co";
+const SUPABASE_KEY = "sb_publishable_hLoM-cCCKQMdqcSWo5vOwQ_Q1Wdy4-o";
+const FN = `${SUPABASE_URL}/functions/v1/terminal`;
+
+// ---------- tiny helpers ----------
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+
+async function rest(path) {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, { headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` } });
+  if (!res.ok) throw new Error(`Couldn't load data (HTTP ${res.status}). Try refreshing.`);
+  return res.json();
+}
+
+const money = (v) => {
+  if (v == null || !isFinite(v)) return "—";
+  const a = Math.abs(v);
+  if (a >= 1e9) return `$${(v / 1e9).toFixed(a >= 1e10 ? 0 : 1)}B`;
+  if (a >= 1e6) return `$${(v / 1e6).toFixed(a >= 1e7 ? 0 : 1)}M`;
+  if (a >= 1e3) return `$${Math.round(v / 1e3)}K`;
+  return `$${Math.round(v)}`;
+};
+const shares = (n) => n == null ? "—" : n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : Math.round(n).toLocaleString("en-US");
+const price = (p) => p == null || p === 0 ? null : `$${p >= 100 ? p.toFixed(0) : p >= 1 ? p.toFixed(2) : p.toFixed(3)}`;
+const day = (d) => d ? new Date(d + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "";
+function ago(ts) {
+  if (!ts) return "";
+  const m = (Date.now() - new Date(ts)) / 60000;
+  if (m < 60) return `${Math.max(1, Math.round(m))}m ago`;
+  if (m < 60 * 24) return `${Math.round(m / 60)}h ago`;
+  if (m < 60 * 24 * 7) return `${Math.round(m / 1440)}d ago`;
+  return new Date(ts).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+// "SIX FLAGS ENTERTAINMENT CORP/NEW" -> "Six Flags Entertainment Corp"
+function coName(n) {
+  if (!n) return "";
+  let s = n.replace(/\s*\/[A-Z]{2,4}\/?\s*$/, "").replace(/\/$/, "").trim();
+  if (s !== s.toUpperCase()) return s;
+  const keep = new Set(["INC", "CORP", "CO", "LTD", "THE", "AND", "OF", "FUND", "BANK", "NEW", "ONE", "OIL", "GAS", "CAP", "HOLD", "LIFE", "DATA", "GOLD", "REAL", "FIRST", "TECH", "BIO", "FOR", "ART", "AIR", "SEA", "SUN", "STAR", "WEST", "EAST", "BAY", "CITY", "FOOD", "HOME", "CARE", "BEST", "BLUE", "IRON", "PARK", "ROCK", "RED"]);
+  return s.split(" ").map((w) => {
+    const bare = w.replace(/[^A-Z0-9]/g, "");
+    if (bare.length <= 4 && !keep.has(bare)) return w; // likely an acronym: JBS, AMC, N.V.
+    return w.charAt(0) + w.slice(1).toLowerCase();
+  }).join(" ");
+}
+const daysAgo = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+
+const CODES = {
+  P: "Bought", S: "Sold", A: "Granted", M: "Exercised options", F: "Withheld for taxes", G: "Gift",
+  D: "Returned to company", C: "Converted", X: "Exercised", J: "Other", W: "Inherited", I: "Discretionary",
+};
+
+// ---------- watchlist ----------
+let watch = store.get("tape.watch", []);
+function setWatch(list) { watch = [...new Set(list)].sort(); store.set("tape.watch", watch); $("#watchN").textContent = watch.length || ""; }
+setWatch(watch);
+
+// ---------- grouping: one row per filing+code ----------
+function group(trades) {
+  const map = new Map();
+  for (const t of trades) {
+    const k = `${t.accession}|${t.code}`;
+    let g = map.get(k);
+    if (!g) { g = { ...t, shares: 0, value: 0, lines: 0, minDate: t.trade_date, maxDate: t.trade_date, priced: 0 }; map.set(k, g); }
+    g.shares += t.shares ?? 0;
+    if (t.value != null) { g.value += t.value; g.priced += t.shares ?? 0; }
+    g.lines++;
+    if (t.trade_date && t.trade_date < g.minDate) g.minDate = t.trade_date;
+    if (t.trade_date && t.trade_date > g.maxDate) g.maxDate = t.trade_date;
+    if (t.shares_after != null && (t.seq ?? 0) >= (g.seq ?? 0)) { g.shares_after = t.shares_after; g.seq = t.seq; }
+  }
+  for (const g of map.values()) g.avg = g.priced ? g.value / g.priced : null;
+  return [...map.values()];
+}
+
+const sizeScale = (v) => Math.max(4, Math.min(100, (Math.log10(Math.max(v, 1e3)) - 3) / 5 * 100)); // $1K..$100M
+
+function rowHTML(g) {
+  const side = g.code === "P" ? "buy" : g.code === "S" ? "sell" : "";
+  const verb = g.code === "P" ? "Bought" : g.code === "S" ? "Sold" : CODES[g.code] ?? g.code;
+  const pr = price(g.avg);
+  const dates = g.minDate === g.maxDate ? day(g.minDate) : `${day(g.minDate)}–${day(g.maxDate)}`;
+  let stake = "";
+  if (g.shares_after != null && g.shares > 0) {
+    const before = g.code === "P" ? g.shares_after - g.shares : g.shares_after + g.shares;
+    if (g.code === "P" && before <= 0) stake = `<span class="tag first">First stake</span>`;
+    else if (before > 0) {
+      const pct = Math.round(g.shares / before * 100);
+      if (pct >= 1) stake = `<span class="tag">${g.code === "P" ? "+" : "−"}${pct > 999 ? ">999" : pct}% holdings</span>`;
+    }
+  }
+  const t = g.ticker ?? "—";
+  return `<li class="row ${side}">
+    <a class="tick" href="#/t/${encodeURIComponent(t)}">${esc(t)}<small>${esc(coName(g.issuer_name))}</small></a>
+    <div class="who">
+      <div><span class="name">${esc(g.owner_name)}</span>, <span class="role">${esc(g.owner_title)}</span>${g.planned ? `<span class="tag plan" title="Pre-scheduled under a 10b5-1 trading plan">Planned</span>` : ""}${stake}</div>
+      <div class="what">${verb} ${shares(g.shares)} shares${pr ? ` at ${pr}` : ""} · ${dates}</div>
+    </div>
+    <div class="amt"><div class="v">${g.value ? money(g.value) : "—"}</div>
+      <div class="meter" aria-hidden="true"><i style="width:${sizeScale(g.value)}%"></i></div>
+      <div class="when">Filed ${ago(g.filed_at)}</div></div>
+  </li>`;
+}
+
+// ---------- state for feed views ----------
+const prefs = { sort: "latest", min: 0, hidePlanned: true, insiders: true, ...store.get("tape.prefs", {}) };
+const savePrefs = () => store.set("tape.prefs", prefs);
+
+const SELECT = "accession,seq,code,filed_at,trade_date,ticker,issuer_name,owner_name,owner_title,is_officer,is_director,shares,price,value,shares_after,planned";
+
+function feedQuery(code, { tickers, limit = 400 } = {}) {
+  const q = [`select=${SELECT}`, `derivative=is.false`];
+  q.push(code === "PS" ? "code=in.(P,S)" : `code=eq.${code}`);
+  if (tickers) q.push(`ticker=in.(${tickers.map((t) => `"${t}"`).join(",")})`);
+  if (prefs.hidePlanned && code !== "P") q.push("planned=is.false");
+  if (prefs.insiders) q.push("or=(is_officer.is.true,is_director.is.true)");
+  if (prefs.sort === "largest" && !tickers) q.push(`trade_date=gte.${daysAgo(14)}`, "order=value.desc.nullslast");
+  else q.push("order=filed_at.desc,seq.asc");
+  q.push(`limit=${limit}`);
+  return "insider_trades?" + q.join("&");
+}
+
+function controlsHTML(view) {
+  const seg = (name, opts, cur) => `<div class="seg" role="group" aria-label="${name}">${opts.map(([v, l]) =>
+    `<button type="button" data-pref="${name}" data-val="${v}" aria-pressed="${String(cur) === String(v)}">${l}</button>`).join("")}</div>`;
+  return `<div class="controls">
+    ${view !== "watch" ? seg("sort", [["latest", "Latest"], ["largest", "Largest, 14 days"]], prefs.sort) : ""}
+    ${seg("min", [[0, "Any size"], [100000, "$100K+"], [1000000, "$1M+"]], prefs.min)}
+    <label class="check"><input type="checkbox" data-pref="insiders" ${prefs.insiders ? "checked" : ""}> Officers and directors only</label>
+    ${view !== "buys" ? `<label class="check"><input type="checkbox" data-pref="hidePlanned" ${prefs.hidePlanned ? "checked" : ""}> Hide planned sales</label>` : ""}
+  </div>`;
+}
+
+function bindControls(rerender) {
+  $("#main").querySelectorAll("[data-pref]").forEach((el) => {
+    el.addEventListener(el.type === "checkbox" ? "change" : "click", () => {
+      const k = el.dataset.pref;
+      prefs[k] = el.type === "checkbox" ? el.checked : (k === "min" ? Number(el.dataset.val) : el.dataset.val);
+      savePrefs(); rerender();
+    });
+  });
+}
+
+const skeleton = (n = 6) => `<div aria-busy="true" aria-label="Loading">${'<div class="skel"></div>'.repeat(n)}</div>`;
+const errorBox = (e) => `<div class="err" role="alert">${esc(e.message || e)}</div>`;
+
+async function renderFeed(view) {
+  const main = $("#main");
+  const code = view === "buys" ? "P" : view === "sells" ? "S" : "PS";
+  const blurbs = {
+    buys: "Insiders buying their own company's stock on the open market, with their own money. This is the signal worth watching.",
+    sells: "Open-market sales. Insiders sell for lots of reasons (taxes, houses, diversifying), so a single sale means less than a buy.",
+  };
+  if (view === "watch" && !watch.length) {
+    main.innerHTML = `<div class="empty"><h3>Your watchlist is empty</h3><p>Look up a ticker above and tap Watch. Buys and sells for those companies will collect here.</p></div>`;
+    return;
+  }
+  main.innerHTML = controlsHTML(view) + (blurbs[view] ? `<p class="blurb">${blurbs[view]}</p>` : view === "watch" ? `<p class="blurb">Buys and sells for ${watch.map((t) => `<a href="#/t/${t}">${t}</a>`).join(", ")}.</p>` : "") + `<ul class="tape" id="tape">${skeleton()}</ul>`;
+  bindControls(() => renderFeed(view));
+  try {
+    const rows = await rest(feedQuery(code, view === "watch" ? { tickers: watch } : {}));
+    let groups = group(rows).filter((g) => (g.value || 0) >= prefs.min);
+    if (prefs.sort === "largest" && view !== "watch") groups.sort((a, b) => (b.value || 0) - (a.value || 0));
+    else groups.sort((a, b) => new Date(b.filed_at) - new Date(a.filed_at));
+    const tape = $("#tape");
+    if (!groups.length) {
+      tape.outerHTML = `<div class="empty"><h3>Nothing matches these filters</h3><p>Try a smaller minimum size${prefs.insiders ? " or include funds and 10% owners" : ""}.</p></div>`;
+      return;
+    }
+    let shown = 60;
+    const draw = () => {
+      tape.innerHTML = groups.slice(0, shown).map(rowHTML).join("");
+      $("#moreBtn")?.remove();
+      if (groups.length > shown) {
+        tape.insertAdjacentHTML("afterend", `<button class="more" id="moreBtn" type="button">Show more</button>`);
+        $("#moreBtn").onclick = () => { shown += 60; draw(); };
+      }
+    };
+    draw();
+  } catch (e) { $("#tape").outerHTML = errorBox(e); }
+}
+
+async function renderClusters() {
+  const main = $("#main");
+  main.innerHTML = `<p class="blurb">Stocks where two or more different insiders bought on the open market in the last 30 days. Several people independently putting money in is one of the stronger insider signals.</p><ul class="tape" id="tape">${skeleton()}</ul>`;
+  try {
+    const rows = await rest("insider_clusters?select=*&order=insiders.desc,total_value.desc.nullslast&limit=100");
+    if (!rows.length) { $("#tape").outerHTML = `<div class="empty"><h3>No cluster buying right now</h3><p>Nobody has two or more insiders buying in the last 30 days. Check back after the next batch of filings.</p></div>`; return; }
+    $("#tape").innerHTML = rows.map((c) => `<li class="row cluster">
+      <a class="tick" href="#/t/${encodeURIComponent(c.ticker)}">${esc(c.ticker)}<small>${esc(coName(c.issuer_name))}</small></a>
+      <div class="who">
+        <div><span class="count"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="8" cy="8" r="3.2"/><circle cx="16" cy="8" r="3.2"/><path d="M2 19c0-3.3 2.7-6 6-6s6 2.7 6 6zM10 19c0-3.3 2.7-6 6-6s6 2.7 6 6z"/></svg>${c.insiders} insiders</span></div>
+        <div class="what">${esc((c.names || []).slice(0, 4).join(", "))}${c.names?.length > 4 ? ` and ${c.names.length - 4} more` : ""} · ${c.first_trade === c.last_trade ? day(c.first_trade) : `${day(c.first_trade)}–${day(c.last_trade)}`}</div>
+      </div>
+      <div class="amt buy"><div class="v">${money(c.total_value)}</div>
+        <div class="meter" aria-hidden="true"><i style="width:${sizeScale(c.total_value)}%"></i></div>
+        <div class="when">${c.trades} trade${c.trades > 1 ? "s" : ""}</div></div>
+    </li>`).join("");
+  } catch (e) { $("#tape").outerHTML = errorBox(e); }
+}
+
+// ---------- ticker page ----------
+const FORMS = {
+  "10-K": "Annual report", "10-K/A": "Annual report (amended)", "10-Q": "Quarterly report", "8-K": "Current report",
+  "8-K/A": "Current report (amended)", "SC 13D": "Activist stake over 5%", "SC 13D/A": "Activist stake update",
+  "SCHEDULE 13D": "Activist stake over 5%", "SCHEDULE 13D/A": "Activist stake update",
+  "SC 13G": "Passive stake over 5%", "SC 13G/A": "Passive stake update", "SCHEDULE 13G": "Passive stake over 5%", "SCHEDULE 13G/A": "Passive stake update",
+  "144": "Insider plans to sell", "DEF 14A": "Proxy statement", "DEFA14A": "Proxy material", "S-1": "IPO registration",
+  "S-3": "Shelf registration", "S-8": "Employee stock plan", "424B2": "Securities offering", "424B3": "Prospectus",
+  "424B4": "Prospectus", "424B5": "Securities offering", "6-K": "Foreign issuer report", "20-F": "Foreign annual report",
+  "SD": "Conflict minerals report", "11-K": "Employee plan annual report", "ARS": "Annual report to holders",
+  "CORRESP": "Letter to SEC", "UPLOAD": "Letter from SEC", "DFAN14A": "Proxy fight material", "PRE 14A": "Preliminary proxy",
+  "25-NSE": "Delisting notice", "15-12B": "Deregistration", "SC TO-T": "Tender offer", "SC 14D9": "Tender offer response",
+};
+const HOT = new Set(["SC 13D", "SC 13D/A", "SCHEDULE 13D", "SCHEDULE 13D/A", "144", "SC TO-T", "25-NSE", "DFAN14A"]);
+const HOT_ITEMS = new Set(["1.01", "1.03", "1.05", "2.01", "2.05", "2.06", "3.01", "4.01", "4.02", "5.01", "5.02"]);
+const isHot = (f) => HOT.has(f.form) || (f.form?.startsWith("8-K") && (f.items || "").split(",").some((i) => HOT_ITEMS.has(i.trim())));
+const shortForm = (f) => (f || "").replace(/^SCHEDULE /, "SC ");
+const ITEMS = {
+  "1.01": "Signed a major agreement", "1.02": "Ended a major agreement", "1.03": "Bankruptcy", "1.05": "Cybersecurity incident",
+  "2.01": "Completed an acquisition or sale", "2.02": "Earnings results", "2.03": "Took on new debt", "2.04": "Debt default trigger",
+  "2.05": "Restructuring or layoffs", "2.06": "Write-down", "3.01": "Listing problem", "3.02": "Sold unregistered shares",
+  "3.03": "Shareholder rights changed", "4.01": "Changed auditors", "4.02": "Past financials unreliable", "5.01": "Change in control",
+  "5.02": "Executive or board change", "5.03": "Bylaws or fiscal year changed", "5.07": "Shareholder vote results",
+  "5.08": "Director nomination dates", "7.01": "Public disclosure", "8.01": "Other news",
+};
+function filingTitle(f) {
+  if (f.form?.startsWith("8-K") && f.items) {
+    const labels = f.items.split(",").map((s) => ITEMS[s.trim()]).filter(Boolean);
+    if (labels.length) return labels.join(", ");
+  }
+  return FORMS[f.form] ?? f.description ?? f.form;
+}
+
+async function renderTicker(t) {
+  t = t.toUpperCase();
+  document.title = `${t} · Insider Tape`;
+  const main = $("#main");
+  const on = watch.includes(t);
+  main.innerHTML = `<a class="back" href="#/${store.get("tape.last", "buys")}">← Back</a>
+    <section class="co">
+      <div><h1>${esc(t)}</h1><div class="nm" id="coName">&nbsp;</div><div class="meta" id="coMeta">&nbsp;</div></div>
+      <button class="star" type="button" id="star" aria-pressed="${on}">
+        <svg viewBox="0 0 24 24" fill="${on ? "currentColor" : "none"}" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg>
+        <span>${on ? "Watching" : "Watch"}</span></button>
+    </section>
+    <div class="balance" id="bal"></div>
+    <h2 class="sec">Insider trades <span id="histNote"></span></h2>
+    <div id="hist">${skeleton(4)}</div>
+    <h2 class="sec">Recent SEC filings <span>Insider forms are shown above</span></h2>
+    <div id="fil">${skeleton(4)}</div>`;
+
+  $("#star").onclick = () => {
+    setWatch(watch.includes(t) ? watch.filter((x) => x !== t) : [...watch, t]);
+    const now = watch.includes(t);
+    $("#star").setAttribute("aria-pressed", now);
+    $("#star svg").setAttribute("fill", now ? "currentColor" : "none");
+    $("#star span").textContent = now ? "Watching" : "Watch";
+  };
+
+  // insider side
+  (async () => {
+    try {
+      const [rows, sum] = await Promise.all([
+        rest(`insider_trades?select=${SELECT},derivative&ticker=eq.${encodeURIComponent(t)}&order=trade_date.desc.nullslast,filed_at.desc&limit=500`),
+        rest(`insider_ticker_summary?ticker=eq.${encodeURIComponent(t)}`),
+      ]);
+      if (rows[0] && $("#coName").innerHTML === "&nbsp;") $("#coName").textContent = coName(rows[0].issuer_name);
+      const s = sum[0];
+      const b = s?.buy_value_90d || 0, sl = s?.sell_value_90d || 0;
+      if (b || sl) {
+        const total = b + sl;
+        let verdict;
+        if (b && !sl) verdict = `Only buying in the last 90 days, from ${s.buyers_90d} insider${s.buyers_90d > 1 ? "s" : ""}.`;
+        else if (sl && !b) verdict = `Only selling in the last 90 days${prefs.hidePlanned ? "" : ""}, from ${s.sellers_90d} insider${s.sellers_90d > 1 ? "s" : ""}.`;
+        else verdict = b > sl ? "Net buying over the last 90 days." : "Net selling over the last 90 days.";
+        $("#bal").innerHTML = `<div class="lab"><span class="b">Bought <b>${money(b)}</b></span><span class="s">Sold <b>${money(sl)}</b></span></div>
+          <div class="tug" role="img" aria-label="Last 90 days: ${money(b)} bought, ${money(sl)} sold"><div class="b" style="width:${b / total * 100}%"></div><div class="s" style="width:${sl / total * 100}%"></div></div>
+          <p class="verdict">${verdict}</p>`;
+      } else {
+        $("#bal").innerHTML = `<p class="verdict" style="color:var(--ink-2)">No open-market insider buys or sells in the last 90 days.</p>`;
+      }
+      const groups = group(rows.filter((r) => !r.derivative)).sort((a, b) => (b.maxDate || "").localeCompare(a.maxDate || ""));
+      if (!groups.length) {
+        $("#hist").innerHTML = `<div class="empty"><h3>No insider filings collected yet</h3><p>History starts from when the tape began collecting. New Form 4s for ${esc(t)} will show up here.</p></div>`;
+        return;
+      }
+      $("#histNote").textContent = `${groups.length} filing${groups.length > 1 ? "s" : ""}, stock only`;
+      $("#hist").innerHTML = `<table class="hist"><thead><tr><th>Date</th><th>Insider</th><th>Action</th><th class="r">Shares</th><th class="r hide-sm">Price</th><th class="r">Value</th></tr></thead><tbody>
+        ${groups.slice(0, 150).map((g) => `<tr>
+          <td>${day(g.maxDate)}</td>
+          <td>${esc(g.owner_name)}<div class="sub">${esc(g.owner_title)}</div></td>
+          <td class="code ${["P", "S"].includes(g.code) ? g.code : "o"}">${CODES[g.code] ?? g.code}${g.planned && g.code === "S" ? `<div class="sub">Planned</div>` : ""}</td>
+          <td class="r">${shares(g.shares)}</td>
+          <td class="r hide-sm">${price(g.avg) ?? "—"}</td>
+          <td class="r">${g.value ? money(g.value) : "—"}</td></tr>`).join("")}
+      </tbody></table>`;
+    } catch (e) { $("#hist").innerHTML = errorBox(e); }
+  })();
+
+  // company filings
+  (async () => {
+    try {
+      const res = await fetch(`${FN}?mode=company&ticker=${encodeURIComponent(t)}`);
+      const c = await res.json();
+      if (!res.ok || c.error) {
+        $("#fil").innerHTML = c.error === "not found"
+          ? `<div class="empty"><h3>${esc(t)} isn't in the SEC's ticker list</h3><p>Check the symbol. Funds and some foreign companies don't file with the SEC.</p></div>`
+          : errorBox(c.error || `HTTP ${res.status}`);
+        return;
+      }
+      $("#coName").textContent = coName(c.name);
+      $("#coMeta").textContent = [c.sic, c.exchanges?.join(", ")].filter(Boolean).join(" · ");
+      if (!c.filings.length) { $("#fil").innerHTML = `<p class="blurb">No recent filings.</p>`; return; }
+      $("#fil").innerHTML = `<ul class="filings">${c.filings.slice(0, 40).map((f) => `<li>
+        <span class="form ${isHot(f) ? "hot" : ""}">${esc(shortForm(f.form))}</span>
+        <span class="t"><a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(filingTitle(f))}</a>${f.form?.startsWith("8-K") && f.description && f.description !== "8-K" ? `<div>${esc(f.description)}</div>` : ""}</span>
+        <span class="d">${day(f.filed)}</span></li>`).join("")}</ul>`;
+    } catch (e) { $("#fil").innerHTML = errorBox(e); }
+  })();
+}
+
+// ---------- search ----------
+const q = $("#q"), sugg = $("#sugg");
+let sel = -1, items = [], timer;
+function closeSugg() { sugg.hidden = true; sel = -1; q.setAttribute("aria-expanded", "false"); }
+function showSugg() {
+  sugg.innerHTML = items.map((r, i) => `<li role="option" id="s${i}" aria-selected="${i === sel}" data-t="${esc(r.ticker)}"><b>${esc(r.ticker)}</b><span>${esc(r.name)}</span></li>`).join("");
+  sugg.hidden = !items.length; q.setAttribute("aria-expanded", String(!!items.length));
+  if (sel >= 0) q.setAttribute("aria-activedescendant", `s${sel}`); else q.removeAttribute("aria-activedescendant");
+}
+q.addEventListener("input", () => {
+  clearTimeout(timer);
+  const v = q.value.trim();
+  if (!v) { items = []; closeSugg(); return; }
+  timer = setTimeout(async () => {
+    try {
+      const up = v.toUpperCase().replace(/[^A-Z0-9.\-]/g, "");
+      const name = v.replace(/[%,()*"]/g, "");
+      const [exact, byName] = await Promise.all([
+        up ? rest(`sec_tickers?select=ticker,name&ticker=like.${encodeURIComponent(up)}*&order=ticker&limit=6`) : [],
+        name.length > 1 ? rest(`sec_tickers?select=ticker,name&name=ilike.*${encodeURIComponent(name)}*&limit=6`) : [],
+      ]);
+      const seen = new Set();
+      items = [...exact.sort((a, b) => a.ticker.length - b.ticker.length), ...byName].filter((r) => !seen.has(r.ticker) && seen.add(r.ticker)).slice(0, 8);
+      sel = items.length ? 0 : -1;
+      showSugg();
+    } catch { /* search is best-effort */ }
+  }, 140);
+});
+q.addEventListener("keydown", (e) => {
+  if (sugg.hidden) return;
+  if (e.key === "ArrowDown") { sel = Math.min(items.length - 1, sel + 1); showSugg(); e.preventDefault(); }
+  if (e.key === "ArrowUp") { sel = Math.max(0, sel - 1); showSugg(); e.preventDefault(); }
+  if (e.key === "Escape") closeSugg();
+});
+sugg.addEventListener("mousedown", (e) => { const li = e.target.closest("li"); if (li) go(li.dataset.t); });
+q.addEventListener("blur", () => setTimeout(closeSugg, 120));
+$("#searchForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const t = sel >= 0 && items[sel] ? items[sel].ticker : q.value.trim().toUpperCase();
+  if (t) go(t);
+});
+function go(t) { q.value = ""; items = []; closeSugg(); q.blur(); location.hash = `#/t/${encodeURIComponent(t)}`; }
+
+// ---------- router ----------
+function route() {
+  const h = location.hash.replace(/^#\/?/, "") || "buys";
+  const [view, arg] = h.split("/");
+  document.querySelectorAll("nav.views a").forEach((a) => a.dataset.view === view ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
+  $("#moreBtn")?.remove();
+  window.scrollTo(0, 0);
+  if (view === "t" && arg) return renderTicker(decodeURIComponent(arg));
+  document.title = "Insider Tape";
+  if (["buys", "sells", "watch", "clusters"].includes(view)) store.set("tape.last", view);
+  if (view === "clusters") return renderClusters();
+  if (["buys", "sells", "watch"].includes(view)) return renderFeed(view);
+  location.hash = "#/buys";
+}
+window.addEventListener("hashchange", route);
+route();
+
+// freshness note
+rest("insider_filings?select=processed_at&status=eq.done&order=processed_at.desc.nullslast&limit=1")
+  .then((r) => { if (r[0]?.processed_at) $("#fresh").textContent = `Last update ${ago(r[0].processed_at)}.`; })
+  .catch(() => {});
+</script>
+</body>
+</html>
