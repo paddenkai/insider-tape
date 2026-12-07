@@ -15,6 +15,8 @@ const EXEC = /^(CEO|CFO|COO|President|Chair)$|chief executive|chief financial|ch
 const EXEC_MIN = 250_000;
 const INSIDER_MIN = 100_000;
 const CLUSTER_WINDOW = 30;
+const STREAK_DAYS = 5;
+const STREAK_MIN = 100_000;
 
 // ---------- time helpers (US/Eastern) ----------
 const etDate = (d: Date | string | number) =>
@@ -77,6 +79,7 @@ async function log(action: string, message: string, ticker: string | null = null
 type Filing = {
   accession: string; ticker: string; filed_at: string; owner_cik: number; owner_name: string;
   owner_title: string; is_officer: boolean; is_director: boolean; value: number; shares: number; trade_date: string;
+  dates: Set<string>;
 };
 
 async function loadBuys(sinceIso: string): Promise<Filing[]> {
@@ -84,7 +87,7 @@ async function loadBuys(sinceIso: string): Promise<Filing[]> {
   for (let from = 0; ; from += 1000) {
     const { data, error } = await db.from("insider_trades")
       .select("accession,ticker,filed_at,owner_cik,owner_name,owner_title,is_officer,is_director,value,shares,trade_date,planned")
-      .eq("code", "P").eq("derivative", false).eq("planned", false).not("ticker", "is", null)
+      .eq("code", "P").eq("derivative", false).eq("planned", false).eq("suspect", false).not("ticker", "is", null)
       .gte("filed_at", sinceIso).order("filed_at").range(from, from + 999);
     if (error) throw error;
     rows.push(...data);
@@ -93,8 +96,8 @@ async function loadBuys(sinceIso: string): Promise<Filing[]> {
   const byAcc = new Map<string, Filing>();
   for (const r of rows) {
     const f = byAcc.get(r.accession);
-    if (f) { f.value += Number(r.value ?? 0); f.shares += Number(r.value != null ? r.shares ?? 0 : 0); if (r.trade_date > f.trade_date) f.trade_date = r.trade_date; }
-    else byAcc.set(r.accession, { ...r, value: Number(r.value ?? 0), shares: Number(r.value != null ? r.shares ?? 0 : 0) });
+    if (f) { f.value += Number(r.value ?? 0); f.shares += Number(r.value != null ? r.shares ?? 0 : 0); if (r.trade_date > f.trade_date) f.trade_date = r.trade_date; if (r.trade_date) f.dates.add(r.trade_date); }
+    else byAcc.set(r.accession, { ...r, value: Number(r.value ?? 0), shares: Number(r.value != null ? r.shares ?? 0 : 0), dates: new Set(r.trade_date ? [r.trade_date] : []) });
   }
   return [...byAcc.values()].sort((a, b) => a.filed_at.localeCompare(b.filed_at));
 }
@@ -107,7 +110,13 @@ async function scan(days: number) {
   const { data: prior } = await db.from("bot_signals").select("ticker,kind,signal_date")
     .gte("signal_date", addDays(etDate(since), -CLUSTER_WINDOW));
   const lastCluster = new Map<string, string>();
-  for (const p of prior ?? []) if (p.kind === "cluster" && (lastCluster.get(p.ticker) ?? "") < p.signal_date) lastCluster.set(p.ticker, p.signal_date);
+  const lastStreak = new Map<string, string>();
+  for (const p of prior ?? []) {
+    if (p.kind === "cluster" && (lastCluster.get(p.ticker) ?? "") < p.signal_date) lastCluster.set(p.ticker, p.signal_date);
+    if (p.kind === "streak" && (lastStreak.get(p.ticker) ?? "") < p.signal_date) lastStreak.set(p.ticker, p.signal_date);
+  }
+  // clusters that keep growing after they fire: ticker|signal_date -> latest size
+  const grown = new Map<string, { ticker: string; signal_date: string; insiders: number; value: number }>();
 
   const out = new Map<string, any>();
   const add = (s: any) => {
@@ -140,12 +149,35 @@ async function scan(days: number) {
     const recent = list.filter((x) => (x.trade_date ?? "") >= windowStart);
     const people = new Set(recent.map((x) => x.owner_cik));
     const last = lastCluster.get(f.ticker);
+    if (people.size >= 2 && last && last >= addDays(day, -CLUSTER_WINDOW)) {
+      // cluster already fired; record that more insiders joined
+      const members = list.filter((x) => (x.trade_date ?? "") >= addDays(last, -CLUSTER_WINDOW));
+      const ppl = new Set(members.map((x) => x.owner_cik));
+      grown.set(`${f.ticker}|${last}`, { ticker: f.ticker, signal_date: last, insiders: ppl.size, value: members.reduce((a, x) => a + x.value, 0) });
+    }
     if (people.size >= 2 && (!last || last < addDays(day, -CLUSTER_WINDOW))) {
       lastCluster.set(f.ticker, day);
       const total = recent.reduce((a, x) => a + x.value, 0);
       add({ ticker: f.ticker, kind: "cluster", signal_date: day, filed_at: f.filed_at, value: total, insiders: people.size, insider_price,
             detail: `${people.size} insiders bought $${Math.round(total).toLocaleString("en-US")} within ${CLUSTER_WINDOW} days`,
             accessions: recent.map((x) => x.accession) });
+    }
+
+    // streak: the same insider buying on 5+ different days within 30 days
+    const mine = list.filter((x) => x.owner_cik === f.owner_cik);
+    const days = new Set<string>();
+    let streakValue = 0;
+    for (const x of mine) {
+      const inWin = [...x.dates].filter((d) => d >= windowStart);
+      inWin.forEach((d) => days.add(d));
+      if (inWin.length) streakValue += x.value;
+    }
+    const lastS = lastStreak.get(f.ticker);
+    if (days.size >= STREAK_DAYS && streakValue >= STREAK_MIN && (!lastS || lastS < addDays(day, -CLUSTER_WINDOW))) {
+      lastStreak.set(f.ticker, day);
+      add({ ticker: f.ticker, kind: "streak", signal_date: day, filed_at: f.filed_at, value: streakValue, insiders: 1, insider_price,
+            detail: `${who} bought on ${days.size} different days, $${Math.round(streakValue).toLocaleString("en-US")} total`,
+            accessions: mine.map((x) => x.accession) });
     }
   }
   const rows = [...out.values()];
@@ -156,7 +188,14 @@ async function scan(days: number) {
     if (error) throw error;
     added += data?.length ?? 0;
   }
-  return { filingsChecked: filings.length, signals: rows.length, added };
+  let grew = 0;
+  for (const g of grown.values()) {
+    const { data } = await db.from("bot_signals")
+      .update({ insiders: g.insiders, value: g.value, detail: `${g.insiders} insiders bought $${Math.round(g.value).toLocaleString("en-US")} within ${CLUSTER_WINDOW} days` })
+      .eq("ticker", g.ticker).eq("kind", "cluster").eq("signal_date", g.signal_date).lt("insiders", g.insiders).select("id");
+    grew += data?.length ?? 0;
+  }
+  return { filingsChecked: filings.length, signals: rows.length, added, clustersGrew: grew };
 }
 
 // ---------- score: returns after 5/20/60 trading days vs SPY ----------
@@ -271,7 +310,7 @@ async function trade() {
       .in("kind", acct.kinds).gte("filed_at", fresh).gte("filed_at", acct.started_at).gte("value", acct.min_value)
       .order("insiders", { ascending: false }).order("value", { ascending: false });
     // clusters first, then exec buys
-    const rank: Record<string, number> = { cluster: 0, exec_buy: 1, insider_buy: 2 };
+    const rank: Record<string, number> = { cluster: 0, streak: 1, exec_buy: 2, insider_buy: 3 };
     for (const s of (cands ?? []).sort((a: any, b: any) => rank[a.kind] - rank[b.kind])) {
       if (used.has(s.id) || held.has(s.ticker)) continue;
       used.add(s.id);

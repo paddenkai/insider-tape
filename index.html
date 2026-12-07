@@ -211,6 +211,7 @@ table.hist { width: 100%; border-collapse: collapse; font-size: 14px; }
 .score td.k { font-weight: 640; }
 .score tr.b td { color: var(--ink-2); font-size: 13px; }
 .score tr.b td.k { font-weight: 450; padding-left: 22px; }
+.score tr.g td { font-size: 12px; color: var(--ink-3); padding: 10px 8px 2px 22px; border-bottom: 0; }
 .logl { list-style: none; margin: 0; padding: 0; font-size: 14px; }
 .logl li { display: grid; grid-template-columns: 86px 1fr; gap: 12px; padding: 8px 4px; border-bottom: 1px solid var(--rule); }
 .logl .t { color: var(--ink-3); font-size: 12.5px; white-space: nowrap; }
@@ -384,7 +385,7 @@ const savePrefs = () => store.set("tape.prefs", prefs);
 const SELECT = "accession,seq,code,filed_at,trade_date,ticker,issuer_name,owner_name,owner_title,is_officer,is_director,shares,price,value,shares_after,planned";
 
 function feedQuery(code, { tickers, limit = 400 } = {}) {
-  const q = [`select=${SELECT}`, `derivative=is.false`];
+  const q = [`select=${SELECT}`, `derivative=is.false`, `suspect=is.false`];
   q.push(code === "PS" ? "code=in.(P,S)" : `code=eq.${code}`);
   if (tickers) q.push(`ticker=in.(${tickers.map((t) => `"${t}"`).join(",")})`);
   if (prefs.hidePlanned && code !== "P") q.push("planned=is.false");
@@ -537,7 +538,7 @@ async function renderTicker(t) {
   (async () => {
     try {
       const [rows, sum] = await Promise.all([
-        rest(`insider_trades?select=${SELECT},derivative&ticker=eq.${encodeURIComponent(t)}&order=trade_date.desc.nullslast,filed_at.desc&limit=500`),
+        rest(`insider_trades?select=${SELECT},derivative&suspect=is.false&ticker=eq.${encodeURIComponent(t)}&order=trade_date.desc.nullslast,filed_at.desc&limit=500`),
         rest(`insider_ticker_summary?ticker=eq.${encodeURIComponent(t)}`),
       ]);
       if (rows[0] && $("#coName").innerHTML === "&nbsp;") $("#coName").textContent = coName(rows[0].issuer_name);
@@ -597,7 +598,7 @@ async function renderTicker(t) {
 
 
 // ---------- bot ----------
-const KINDS = { cluster: "Cluster buys", exec_buy: "Big CEO/CFO buys", insider_buy: "Officer/director $100K+" };
+const KINDS = { cluster: "Cluster buys", streak: "Buying streaks", exec_buy: "Big CEO/CFO buys", insider_buy: "Officer/director $100K+" };
 const pct = (x, digits = 1) => x == null || !isFinite(x) ? "—" : `${x >= 0 ? "+" : "−"}${Math.abs(x * 100).toFixed(digits)}%`;
 const pcls = (x) => x == null ? "" : x >= 0 ? "pos" : "neg";
 const usd = (v) => v == null ? "—" : `$${Number(v).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
@@ -666,15 +667,17 @@ async function renderBot() {
     }
 
     // scorecard
-    const byKind = Object.keys(KINDS).map((k) => ({ k, total: score.find((r) => r.kind === k && r.bucket == null), buckets: score.filter((r) => r.kind === k && r.bucket) }));
-    const cell = (avg, beat, n) => n ? `<span class="${pcls(avg)}">${pct(avg)}</span><div class="sub">${Math.round(beat * 100)}% beat · ${n}</div>` : `<span class="sub">waiting</span>`;
-    h += `<h2 class="sec">Signal scorecard <span>Return vs the S&amp;P 500 after each signal</span></h2>
-      <p class="blurb" style="margin-top:0">Every signal is tracked whether or not the bot traded it. +2.0% means the stock beat the S&amp;P 500 by 2 points over that stretch, buying at the next day's open. Results need weeks to fill in, and a few dozen signals before they mean much.</p>
+    const GRPS = [["size", "By size of buy"], ["insiders", "By number of insiders"], ["price", "By share price"]];
+    const ORDER = { "$1M+ bought": 0, "$250K–1M bought": 1, "Under $250K bought": 2, "3+ insiders": 0, "2 insiders": 1, "$5+": 0, "$1–5": 1, "Under $1": 2 };
+    const byKind = Object.keys(KINDS).map((k) => ({ k, total: score.find((r) => r.kind === k && r.grp == null),
+      groups: GRPS.map(([g, label]) => ({ label, rows: score.filter((r) => r.kind === k && r.grp === g).sort((a, b) => (ORDER[a.bucket] ?? 9) - (ORDER[b.bucket] ?? 9)) })).filter((x) => x.rows.length) }));
+    const cell = (med, beat, n) => n ? `<span class="${pcls(med)}">${pct(med)}</span><div class="sub">${Math.round(beat * 100)}% beat · ${n}</div>` : `<span class="sub">waiting</span>`;
+    const cells = (r) => `<td class="r">${cell(r.med_ex_5d, r.beat_5d, r.n_5d)}</td><td class="r">${cell(r.med_ex_20d, r.beat_20d, r.n_20d)}</td><td class="r">${cell(r.med_ex_60d, r.beat_60d, r.n_60d)}</td>`;
+    h += `<h2 class="sec">Signal scorecard <span>Median return vs the S&amp;P 500</span></h2>
+      <p class="blurb" style="margin-top:0">Every signal is tracked whether or not the bot traded it, buying at the next day's open. +2.0% means the typical stock beat the S&amp;P 500 by 2 points over that stretch. Medians keep one huge winner from skewing the result. Results need weeks to fill in, and a few dozen signals before they mean much.</p>
       <table class="hist score"><thead><tr><th>Signal</th><th class="r">Count</th><th class="r">5 days</th><th class="r">20 days</th><th class="r">60 days</th></tr></thead><tbody>
-      ${byKind.filter((g) => g.total).map((g) => `<tr><td class="k">${KINDS[g.k]}</td><td class="r">${g.total.signals}</td>
-          <td class="r">${cell(g.total.avg_ex_5d, g.total.beat_5d, g.total.n_5d)}</td><td class="r">${cell(g.total.avg_ex_20d, g.total.beat_20d, g.total.n_20d)}</td><td class="r">${cell(g.total.avg_ex_60d, g.total.beat_60d, g.total.n_60d)}</td></tr>
-        ${g.buckets.map((b) => `<tr class="b"><td class="k">${esc(b.bucket)} stocks</td><td class="r">${b.signals}</td>
-          <td class="r">${cell(b.avg_ex_5d, b.beat_5d, b.n_5d)}</td><td class="r">${cell(b.avg_ex_20d, b.beat_20d, b.n_20d)}</td><td class="r">${cell(b.avg_ex_60d, b.beat_60d, b.n_60d)}</td></tr>`).join("")}`).join("")}
+      ${byKind.filter((g) => g.total).map((g) => `<tr><td class="k">${KINDS[g.k]}</td><td class="r">${g.total.signals}</td>${cells(g.total)}</tr>
+        ${g.groups.map((grp) => `<tr class="g"><td colspan="5">${grp.label}</td></tr>` + grp.rows.map((b) => `<tr class="b"><td class="k">${esc(b.bucket)}</td><td class="r">${b.signals}</td>${cells(b)}</tr>`).join("")).join("")}`).join("")}
       </tbody></table>`;
 
     if (recent.length) {
