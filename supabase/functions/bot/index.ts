@@ -43,7 +43,7 @@ const addTradingDays = (iso: string, n: number) => {
 };
 
 // ---------- prices (Yahoo chart API, daily bars) ----------
-type Bars = { dates: string[]; open: number[]; close: number[]; last: number | null; lastAt: number | null };
+type Bars = { dates: string[]; open: number[]; close: number[]; volume: number[]; last: number | null; lastAt: number | null };
 const cache = new Map<string, Promise<Bars | null>>();
 function yahoo(ticker: string): Promise<Bars | null> {
   const sym = ticker.replace(/\./g, "-"); // BRK.B -> BRK-B
@@ -57,10 +57,10 @@ function yahoo(ticker: string): Promise<Bars | null> {
       const r = j?.chart?.result?.[0];
       if (!r?.timestamp) return null;
       const q = r.indicators?.quote?.[0] ?? {};
-      const bars: Bars = { dates: [], open: [], close: [], last: r.meta?.regularMarketPrice ?? null, lastAt: r.meta?.regularMarketTime ?? null };
+      const bars: Bars = { dates: [], open: [], close: [], volume: [], last: r.meta?.regularMarketPrice ?? null, lastAt: r.meta?.regularMarketTime ?? null };
       r.timestamp.forEach((t: number, i: number) => {
         if (q.open?.[i] == null || q.close?.[i] == null) return;
-        bars.dates.push(etDate(t * 1000)); bars.open.push(q.open[i]); bars.close.push(q.close[i]);
+        bars.dates.push(etDate(t * 1000)); bars.open.push(q.open[i]); bars.close.push(q.close[i]); bars.volume.push(q.volume?.[i] ?? 0);
       });
       if (r.meta?.currency && r.meta.currency !== "USD") return null; // foreign listings would mis-price
       return bars;
@@ -76,14 +76,14 @@ async function log(action: string, message: string, ticker: string | null = null
 // ---------- scan: turn filings into signals ----------
 type Filing = {
   accession: string; ticker: string; filed_at: string; owner_cik: number; owner_name: string;
-  owner_title: string; is_officer: boolean; is_director: boolean; value: number; trade_date: string;
+  owner_title: string; is_officer: boolean; is_director: boolean; value: number; shares: number; trade_date: string;
 };
 
 async function loadBuys(sinceIso: string): Promise<Filing[]> {
   const rows: any[] = [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await db.from("insider_trades")
-      .select("accession,ticker,filed_at,owner_cik,owner_name,owner_title,is_officer,is_director,value,trade_date,planned")
+      .select("accession,ticker,filed_at,owner_cik,owner_name,owner_title,is_officer,is_director,value,shares,trade_date,planned")
       .eq("code", "P").eq("derivative", false).eq("planned", false).not("ticker", "is", null)
       .gte("filed_at", sinceIso).order("filed_at").range(from, from + 999);
     if (error) throw error;
@@ -93,8 +93,8 @@ async function loadBuys(sinceIso: string): Promise<Filing[]> {
   const byAcc = new Map<string, Filing>();
   for (const r of rows) {
     const f = byAcc.get(r.accession);
-    if (f) { f.value += Number(r.value ?? 0); if (r.trade_date > f.trade_date) f.trade_date = r.trade_date; }
-    else byAcc.set(r.accession, { ...r, value: Number(r.value ?? 0) });
+    if (f) { f.value += Number(r.value ?? 0); f.shares += Number(r.value != null ? r.shares ?? 0 : 0); if (r.trade_date > f.trade_date) f.trade_date = r.trade_date; }
+    else byAcc.set(r.accession, { ...r, value: Number(r.value ?? 0), shares: Number(r.value != null ? r.shares ?? 0 : 0) });
   }
   return [...byAcc.values()].sort((a, b) => a.filed_at.localeCompare(b.filed_at));
 }
@@ -125,12 +125,13 @@ async function scan(days: number) {
     if (f.filed_at < sinceIso || !insider) continue;
     const day = etDate(f.filed_at);
     const who = `${f.owner_name} (${f.owner_title})`;
+    const insider_price = f.shares > 0 ? f.value / f.shares : null;
 
     if (EXEC.test(f.owner_title ?? "") && f.value >= EXEC_MIN) {
-      add({ ticker: f.ticker, kind: "exec_buy", signal_date: day, filed_at: f.filed_at, value: f.value, insiders: 1,
+      add({ ticker: f.ticker, kind: "exec_buy", signal_date: day, filed_at: f.filed_at, value: f.value, insiders: 1, insider_price,
             detail: `${who} bought $${Math.round(f.value).toLocaleString("en-US")}`, accessions: [f.accession] });
     } else if (f.value >= INSIDER_MIN) {
-      add({ ticker: f.ticker, kind: "insider_buy", signal_date: day, filed_at: f.filed_at, value: f.value, insiders: 1,
+      add({ ticker: f.ticker, kind: "insider_buy", signal_date: day, filed_at: f.filed_at, value: f.value, insiders: 1, insider_price,
             detail: `${who} bought $${Math.round(f.value).toLocaleString("en-US")}`, accessions: [f.accession] });
     }
 
@@ -142,7 +143,7 @@ async function scan(days: number) {
     if (people.size >= 2 && (!last || last < addDays(day, -CLUSTER_WINDOW))) {
       lastCluster.set(f.ticker, day);
       const total = recent.reduce((a, x) => a + x.value, 0);
-      add({ ticker: f.ticker, kind: "cluster", signal_date: day, filed_at: f.filed_at, value: total, insiders: people.size,
+      add({ ticker: f.ticker, kind: "cluster", signal_date: day, filed_at: f.filed_at, value: total, insiders: people.size, insider_price,
             detail: `${people.size} insiders bought $${Math.round(total).toLocaleString("en-US")} within ${CLUSTER_WINDOW} days`,
             accessions: recent.map((x) => x.accession) });
     }
@@ -205,13 +206,18 @@ async function score(limit: number) {
 }
 
 // ---------- trade ----------
+const usdShort = (v: number) => v >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : `$${Math.round(v / 1e3)}K`;
 const slip = (price: number) => (price >= 5 ? 0.002 : 0.01); // spread/impact estimate, each way
 
 async function trade() {
   const { data: acct } = await db.from("bot_account").select("*").single();
   if (!acct) throw new Error("no account");
   const today = etDate(new Date());
-  const open = marketOpen();
+  // Guardrail 1: only trade when prices are actually moving (skips market holidays and halted feeds)
+  const spyNow = await yahoo("SPY");
+  const live = !!spyNow?.lastAt && Date.now() / 1000 - spyNow.lastAt < 15 * 60;
+  const open = marketOpen() && live;
+  if (marketOpen() && !live && etParts().mins < 9 * 60 + 45) await log("skip", "Market looks closed today (prices aren't updating), so no trades.");
   let cash = Number(acct.cash);
   const actions: string[] = [];
 
@@ -267,6 +273,23 @@ async function trade() {
       const price = b?.last;
       if (!price) { await log("skip", `Skipped ${s.ticker}: no US price available.`, s.ticker); continue; }
       if (price < Number(acct.min_price)) { await log("skip", `Skipped ${s.ticker}: trades at $${price.toFixed(2)}, under the $${acct.min_price} minimum.`, s.ticker); continue; }
+      // Guardrail 2: filing price wildly off the market price (foreign currency, bad data) means the $ value is fake
+      const ip = Number(s.insider_price);
+      if (ip > 0 && (ip > price * 3 || ip < price / 3)) {
+        await log("skip", `Skipped ${s.ticker}: the filing says $${ip.toFixed(2)}/share but it trades at $${price.toFixed(2)}, so the dollar size can't be trusted.`, s.ticker); continue;
+      }
+      // Guardrail 3: thinly traded stocks would give unrealistic paper fills
+      const n = Math.min(20, b!.close.length);
+      const dollarVol = n ? b!.close.slice(-n).reduce((a, c, i) => a + c * b!.volume[b!.volume.length - n + i], 0) / n : 0;
+      if (dollarVol < Number(acct.min_dollar_volume)) {
+        await log("skip", `Skipped ${s.ticker}: only trades about ${usdShort(dollarVol)}/day, under the ${usdShort(Number(acct.min_dollar_volume))} minimum.`, s.ticker); continue;
+      }
+      // Guardrail 4: don't chase a stock that already ran up after the filing
+      const refIdx = b!.dates.findLastIndex((d) => d <= s.signal_date);
+      const ref = refIdx >= 0 ? b!.close[refIdx] : null;
+      if (ref && price / ref - 1 > Number(acct.max_runup)) {
+        await log("skip", `Skipped ${s.ticker}: already up ${((price / ref - 1) * 100).toFixed(0)}% since the filing.`, s.ticker); continue;
+      }
       const fill = price * (1 + slip(price));
       const shares = Number(acct.position_size) / fill;
       const cost = shares * fill;

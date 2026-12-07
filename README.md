@@ -57,6 +57,8 @@ Edge function `bot`, tables `bot_*`. Paper money only; no broker is connected.
 
 - **Signals** (`bot_signals`): cluster buys (2+ officers/directors within 30 days), big CEO/CFO/President/Chair buys ($250K+), and other officer/director buys ($100K+). Each one is scored at 5/20/60 trading days against the S&P 500 (SPY), buying at the next day's open. See the `bot_scorecard` view.
 - **Portfolio** (`bot_account`, `bot_positions`): $10K start, $500 per position, max 20. Buys cluster and CEO/CFO signals worth $250K+ in stocks $1+. Sells after 60 trading days, at -15%, or when 2+ insiders sell. Fills include 0.2% cost ($5+ stocks) or 1% (under $5).
+- **Guardrails** (all in `bot_account`): only trades when SPY's price updated in the last 15 min (skips holidays); skips filings whose price is 3x off the market (foreign currency/bad data); skips stocks averaging under $500K/day traded; skips stocks already up 20%+ since the filing.
+- **Weekly summary**: a scheduled Claude task runs Fridays at 2:13pm PT and sends a recap.
 - **Prices**: Yahoo Finance's public chart endpoint (unofficial).
 - **Schedule**: `bot-run` every 10 min, Mon–Fri 9:00am–5pm ET. `bot-nightly` scores after the close.
 - **Change rules**: edit the single row in `bot_account` (e.g. `update bot_account set paused = true;`).
