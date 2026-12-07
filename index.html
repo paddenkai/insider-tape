@@ -191,6 +191,31 @@ table.hist { width: 100%; border-collapse: collapse; font-size: 14px; }
 @keyframes sh { to { background-position: -200% 0; } }
 .err { background: var(--sell-wash); color: var(--sell); border-radius: var(--radius); padding: 12px 14px; margin: 16px 0; font-size: 14px; }
 
+
+/* ---------- bot ---------- */
+.acct { display: grid; grid-template-columns: 1.4fr 1fr; gap: 18px 32px; padding: 24px 0 8px; align-items: end; }
+.acct .big { font-stretch: 125%; font-weight: 900; font-size: clamp(40px, 8vw, 64px); line-height: .95; letter-spacing: -0.03em; }
+.acct .sub { color: var(--ink-2); font-size: 14px; margin-top: 8px; }
+.acct .up { color: var(--buy); } .acct .down { color: var(--sell); }
+.facts { display: grid; grid-template-columns: repeat(3, auto); gap: 4px 22px; justify-content: end; font-size: 14px; color: var(--ink-2); }
+.facts b { display: block; color: var(--ink); font-size: 18px; font-weight: 720; font-stretch: 110%; }
+.rules { color: var(--ink-2); font-size: 13.5px; margin: 6px 0 0; max-width: 72ch; }
+.paper { display: inline-block; background: var(--gold-wash); color: var(--gold); font-weight: 650; font-size: 12px; padding: 2px 9px; border-radius: 999px; vertical-align: 6px; margin-left: 8px; letter-spacing: 0; font-stretch: 100%; }
+.chart { margin: 18px 0 4px; }
+.chart svg { width: 100%; height: 140px; display: block; }
+.chart .key { display: flex; gap: 16px; font-size: 12.5px; color: var(--ink-2); }
+.chart .key i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: 3px; margin-right: 6px; }
+.pos { color: var(--buy); font-weight: 650; } .neg { color: var(--sell); font-weight: 650; }
+.score td.k { font-weight: 640; }
+.score tr.b td { color: var(--ink-2); font-size: 13px; }
+.score tr.b td.k { font-weight: 450; padding-left: 22px; }
+.logl { list-style: none; margin: 0; padding: 0; font-size: 14px; }
+.logl li { display: grid; grid-template-columns: 86px 1fr; gap: 12px; padding: 8px 4px; border-bottom: 1px solid var(--rule); }
+.logl .t { color: var(--ink-3); font-size: 12.5px; white-space: nowrap; }
+.logl .buy { color: var(--buy); font-weight: 650; } .logl .sell { color: var(--sell); font-weight: 650; }
+.logl .skip, .logl .error { color: var(--ink-2); }
+@media (max-width: 640px) { .acct { grid-template-columns: 1fr; } .facts { justify-content: start; } }
+
 footer { margin-top: 24px; color: var(--ink-3); font-size: 12.5px; padding: 10px 0 40px; border-top: 1px solid var(--rule); }
 footer a { color: var(--ink-2); }
 
@@ -229,6 +254,7 @@ footer a { color: var(--ink-2); }
     <a href="#/clusters" data-view="clusters">Clusters</a>
     <a href="#/sells" data-view="sells">Sells</a>
     <a href="#/watch" data-view="watch">Watchlist <span class="n" id="watchN"></span></a>
+    <a href="#/bot" data-view="bot">Bot</a>
   </nav>
 </header>
 
@@ -567,6 +593,103 @@ async function renderTicker(t) {
   })();
 }
 
+
+// ---------- bot ----------
+const KINDS = { cluster: "Cluster buys", exec_buy: "Big CEO/CFO buys", insider_buy: "Officer/director $100K+" };
+const pct = (x, digits = 1) => x == null || !isFinite(x) ? "—" : `${x >= 0 ? "+" : "−"}${Math.abs(x * 100).toFixed(digits)}%`;
+const pcls = (x) => x == null ? "" : x >= 0 ? "pos" : "neg";
+const usd = (v) => v == null ? "—" : `$${Number(v).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
+const when = (ts) => new Date(ts).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+
+function equityChart(rows) {
+  if (rows.length < 2) return "";
+  const W = 600, H = 140, pad = 6;
+  const e0 = Number(rows[0].equity), s0 = Number(rows.find((r) => r.spy)?.spy || 0);
+  const ser = (f) => rows.map((r) => f(r));
+  const eq = ser((r) => Number(r.equity) / e0 - 1);
+  const sp = s0 ? ser((r) => r.spy ? Number(r.spy) / s0 - 1 : null) : [];
+  const all = [...eq, ...sp.filter((v) => v != null), 0];
+  const lo = Math.min(...all), hi = Math.max(...all), span = hi - lo || 0.01;
+  const x = (i) => pad + i * (W - pad * 2) / (rows.length - 1);
+  const y = (v) => pad + (hi - v) / span * (H - pad * 2);
+  const line = (vals) => vals.map((v, i) => v == null ? "" : `${i && vals[i - 1] != null ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("");
+  return `<div class="chart"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Bot equity vs S&P 500 since start">
+    <line x1="0" x2="${W}" y1="${y(0)}" y2="${y(0)}" stroke="var(--rule)" stroke-width="1"/>
+    ${sp.length ? `<path d="${line(sp)}" fill="none" stroke="var(--ink-3)" stroke-width="1.5" vector-effect="non-scaling-stroke"/>` : ""}
+    <path d="${line(eq)}" fill="none" stroke="var(--buy)" stroke-width="2.5" vector-effect="non-scaling-stroke"/></svg>
+    <div class="key"><span><i style="background:var(--buy)"></i>Bot ${pct(eq.at(-1))}</span>${sp.length ? `<span><i style="background:var(--ink-3)"></i>S&amp;P 500 ${pct(sp.at(-1))}</span>` : ""}</div></div>`;
+}
+
+async function renderBot() {
+  const main = $("#main");
+  main.innerHTML = skeleton(5);
+  try {
+    const [[acct], positions, logs, equity, score, recent] = await Promise.all([
+      rest("bot_account?select=*"),
+      rest("bot_positions?select=*&order=opened_at.desc&limit=200"),
+      rest("bot_log?select=*&order=at.desc&limit=40"),
+      rest("bot_equity?select=*&order=day.asc"),
+      rest("bot_scorecard?select=*"),
+      rest("bot_signals?select=ticker,kind,signal_date,detail,entry_price,last_price,ret_5d,spy_5d,value&entry_price=not.is.null&order=signal_date.desc,value.desc&limit=30"),
+    ]);
+    const open = positions.filter((p) => !p.closed_at), closed = positions.filter((p) => p.closed_at);
+    const holdings = open.reduce((a, p) => a + Number(p.shares) * Number(p.last_price ?? p.entry_price), 0);
+    const eq = Number(acct.cash) + holdings, start = Number(acct.starting_cash), chg = eq / start - 1;
+    const realized = closed.reduce((a, p) => a + Number(p.pnl), 0);
+    const wins = closed.filter((p) => Number(p.pnl) > 0).length;
+
+    let h = `<section class="acct">
+      <div><div class="big">${usd(eq)}<span class="paper">Paper money</span></div>
+        <div class="sub"><span class="${chg >= 0 ? "up" : "down"}">${pct(chg)}</span> since ${new Date(acct.started_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}${acct.paused ? " · Paused" : ""}</div></div>
+      <div class="facts"><div><b>${usd(acct.cash)}</b>Cash</div><div><b>${open.length}/${acct.max_positions}</b>Positions</div><div><b>${closed.length ? `${wins}/${closed.length}` : "—"}</b>Winners</div></div>
+    </section>
+    <p class="rules">Buys ${usd(acct.position_size)} of each stock when ${acct.kinds.map((k) => KINDS[k].toLowerCase()).join(" or ")} worth ${money(acct.min_value)}+ get filed. Sells after ${acct.hold_days} trading days, at a ${Math.round(acct.stop_pct * 100)}% loss, or when 2+ insiders start selling. Skips stocks under $${acct.min_price}. Trades only while the market is open, with a small cost added to each fill.</p>
+    ${equityChart(equity)}`;
+
+    h += `<h2 class="sec">Open positions <span>${open.length ? usd(holdings) + " invested" : ""}</span></h2>`;
+    h += open.length ? `<table class="hist"><thead><tr><th>Stock</th><th class="hide-sm">Why</th><th class="r">Bought</th><th class="r">Now</th><th class="r">Return</th><th class="r hide-sm">Sells by</th></tr></thead><tbody>
+      ${open.map((p) => { const r = Number(p.last_price) / Number(p.entry_price) - 1; return `<tr>
+        <td><a class="code" href="#/t/${encodeURIComponent(p.ticker)}">${esc(p.ticker)}</a><div class="sub">${day(p.opened_at.slice(0, 10))}</div></td>
+        <td class="hide-sm">${esc(p.reason)}</td>
+        <td class="r">${price(Number(p.entry_price))}</td><td class="r">${price(Number(p.last_price))}</td>
+        <td class="r ${pcls(r)}">${pct(r)}</td><td class="r hide-sm">${day(p.exit_after)}</td></tr>`; }).join("")}</tbody></table>`
+      : `<p class="blurb">No positions yet. The bot buys during market hours when a qualifying insider filing comes in.</p>`;
+
+    if (closed.length) {
+      h += `<h2 class="sec">Closed trades <span class="${pcls(realized)}">${realized >= 0 ? "+" : "−"}${usd(Math.abs(realized))} realized</span></h2>
+      <table class="hist"><thead><tr><th>Stock</th><th class="hide-sm">Why it sold</th><th class="r">Return</th><th class="r">Profit</th></tr></thead><tbody>
+      ${closed.map((p) => { const r = Number(p.exit_price) / Number(p.entry_price) - 1; return `<tr>
+        <td><a class="code" href="#/t/${encodeURIComponent(p.ticker)}">${esc(p.ticker)}</a><div class="sub">${day(p.opened_at.slice(0, 10))}–${day(p.closed_at.slice(0, 10))}</div></td>
+        <td class="hide-sm">${esc(p.exit_reason)}</td><td class="r ${pcls(r)}">${pct(r)}</td><td class="r ${pcls(r)}">${usd(p.pnl)}</td></tr>`; }).join("")}</tbody></table>`;
+    }
+
+    // scorecard
+    const byKind = Object.keys(KINDS).map((k) => ({ k, total: score.find((r) => r.kind === k && r.bucket == null), buckets: score.filter((r) => r.kind === k && r.bucket) }));
+    const cell = (avg, beat, n) => n ? `<span class="${pcls(avg)}">${pct(avg)}</span><div class="sub">${Math.round(beat * 100)}% beat · ${n}</div>` : `<span class="sub">waiting</span>`;
+    h += `<h2 class="sec">Signal scorecard <span>Return vs the S&amp;P 500 after each signal</span></h2>
+      <p class="blurb" style="margin-top:0">Every signal is tracked whether or not the bot traded it. +2.0% means the stock beat the S&amp;P 500 by 2 points over that stretch, buying at the next day's open. Results need weeks to fill in, and a few dozen signals before they mean much.</p>
+      <table class="hist score"><thead><tr><th>Signal</th><th class="r">Count</th><th class="r">5 days</th><th class="r">20 days</th><th class="r">60 days</th></tr></thead><tbody>
+      ${byKind.filter((g) => g.total).map((g) => `<tr><td class="k">${KINDS[g.k]}</td><td class="r">${g.total.signals}</td>
+          <td class="r">${cell(g.total.avg_ex_5d, g.total.beat_5d, g.total.n_5d)}</td><td class="r">${cell(g.total.avg_ex_20d, g.total.beat_20d, g.total.n_20d)}</td><td class="r">${cell(g.total.avg_ex_60d, g.total.beat_60d, g.total.n_60d)}</td></tr>
+        ${g.buckets.map((b) => `<tr class="b"><td class="k">${esc(b.bucket)} stocks</td><td class="r">${b.signals}</td>
+          <td class="r">${cell(b.avg_ex_5d, b.beat_5d, b.n_5d)}</td><td class="r">${cell(b.avg_ex_20d, b.beat_20d, b.n_20d)}</td><td class="r">${cell(b.avg_ex_60d, b.beat_60d, b.n_60d)}</td></tr>`).join("")}`).join("")}
+      </tbody></table>`;
+
+    if (recent.length) {
+      h += `<h2 class="sec">Latest signals <span>Return so far since the next day's open</span></h2>
+      <table class="hist"><thead><tr><th>Stock</th><th>Signal</th><th class="r">Entry</th><th class="r">So far</th></tr></thead><tbody>
+      ${recent.map((s) => { const r = s.last_price && s.entry_price ? Number(s.last_price) / Number(s.entry_price) - 1 : null; return `<tr>
+        <td><a class="code" href="#/t/${encodeURIComponent(s.ticker)}">${esc(s.ticker)}</a><div class="sub">${day(s.signal_date)}</div></td>
+        <td>${KINDS[s.kind]}<div class="sub">${esc(s.detail)}</div></td><td class="r">${price(Number(s.entry_price)) ?? "—"}</td><td class="r ${pcls(r)}">${pct(r)}</td></tr>`; }).join("")}</tbody></table>`;
+    }
+
+    h += `<h2 class="sec">Activity</h2>` + (logs.length
+      ? `<ul class="logl">${logs.map((l) => `<li><span class="t">${when(l.at)}</span><span><span class="${esc(l.action)}">${esc(l.action === "skip" ? "Skipped" : l.action === "buy" ? "Bought" : l.action === "sell" ? "Sold" : l.action === "error" ? "Error" : l.action)}</span> · ${esc(l.message.replace(/^(Bought|Sold|Skipped)\s+/, ""))}</span></li>`).join("")}</ul>`
+      : `<p class="blurb">Nothing yet. Buys, sells and skipped signals show up here with the reason.</p>`);
+    main.innerHTML = h;
+  } catch (e) { main.innerHTML = errorBox(e); }
+}
+
 // ---------- search ----------
 const q = $("#q"), sugg = $("#sugg");
 let sel = -1, items = [], timer;
@@ -619,8 +742,9 @@ function route() {
   window.scrollTo(0, 0);
   if (view === "t" && arg) return renderTicker(decodeURIComponent(arg));
   document.title = "Insider Tape";
-  if (["buys", "sells", "watch", "clusters"].includes(view)) store.set("tape.last", view);
+  if (["buys", "sells", "watch", "clusters", "bot"].includes(view)) store.set("tape.last", view);
   if (view === "clusters") return renderClusters();
+  if (view === "bot") return renderBot();
   if (["buys", "sells", "watch"].includes(view)) return renderFeed(view);
   location.hash = "#/buys";
 }
