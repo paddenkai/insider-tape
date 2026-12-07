@@ -643,7 +643,7 @@ async function renderBot() {
         <div class="sub"><span class="${chg >= 0 ? "up" : "down"}">${pct(chg)}</span> since ${new Date(acct.started_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}${acct.paused ? " · Paused" : ""}</div></div>
       <div class="facts"><div><b>${usd(acct.cash)}</b>Cash</div><div><b>${open.length}/${acct.max_positions}</b>Positions</div><div><b>${closed.length ? `${wins}/${closed.length}` : "—"}</b>Winners</div></div>
     </section>
-    <p class="rules">Buys ${usd(acct.position_size)} of each stock when ${acct.kinds.map((k) => KINDS[k].toLowerCase()).join(" or ")} worth ${money(acct.min_value)}+ get filed. Sells after ${acct.hold_days} trading days, at a ${Math.round(acct.stop_pct * 100)}% loss, or when 2+ insiders start selling. Skips stocks under $${acct.min_price}. Trades only while the market is open, with a small cost added to each fill.</p>
+    <p class="rules">Buys ${usd(acct.position_size)} of each stock when ${acct.kinds.map((k) => ({ cluster: "cluster buys", exec_buy: "big CEO/CFO buys", insider_buy: "officer/director buys" })[k]).join(" or ")} worth ${money(acct.min_value)}+ get filed. Sells after ${acct.hold_days} trading days, at a ${Math.round(acct.stop_pct * 100)}% loss, or when 2+ insiders start selling. Skips stocks under $${acct.min_price}. Trades only while the market is open, with a small cost added to each fill.</p>
     ${equityChart(equity)}`;
 
     h += `<h2 class="sec">Open positions <span>${open.length ? usd(holdings) + " invested" : ""}</span></h2>`;
