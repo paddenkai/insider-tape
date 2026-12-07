@@ -205,6 +205,14 @@ async function score(limit: number) {
   return { checked: sigs?.length ?? 0, scored, noPrice };
 }
 
+// Log a skip once per signal per reason (the bot re-checks skipped signals every run)
+async function skip(s: any, key: string, message: string) {
+  if (s.skip_reason === key) return;
+  s.skip_reason = key;
+  await db.from("bot_signals").update({ skip_reason: key }).eq("id", s.id);
+  await log("skip", message, s.ticker);
+}
+
 // ---------- trade ----------
 const usdShort = (v: number) => v >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : `$${Math.round(v / 1e3)}K`;
 const slip = (price: number) => (price >= 5 ? 0.002 : 0.01); // spread/impact estimate, each way
@@ -267,28 +275,28 @@ async function trade() {
     for (const s of (cands ?? []).sort((a: any, b: any) => rank[a.kind] - rank[b.kind])) {
       if (used.has(s.id) || held.has(s.ticker)) continue;
       used.add(s.id);
-      if (held.size >= acct.max_positions) { await log("skip", `Skipped ${s.ticker}: already holding ${acct.max_positions} positions.`, s.ticker); continue; }
-      if (cash < Number(acct.position_size)) { await log("skip", `Skipped ${s.ticker}: not enough cash.`, s.ticker); continue; }
+      if (held.size >= acct.max_positions) { await skip(s, "full", `Skipped ${s.ticker}: already holding ${acct.max_positions} positions.`); continue; }
+      if (cash < Number(acct.position_size)) { await skip(s, "cash", `Skipped ${s.ticker}: not enough cash.`); continue; }
       const b = await yahoo(s.ticker);
       const price = b?.last;
-      if (!price) { await log("skip", `Skipped ${s.ticker}: no US price available.`, s.ticker); continue; }
-      if (price < Number(acct.min_price)) { await log("skip", `Skipped ${s.ticker}: trades at $${price.toFixed(2)}, under the $${acct.min_price} minimum.`, s.ticker); continue; }
+      if (!price) { await skip(s, "noprice", `Skipped ${s.ticker}: no US price available.`); continue; }
+      if (price < Number(acct.min_price)) { await skip(s, "minprice", `Skipped ${s.ticker}: trades at $${price.toFixed(2)}, under the $${acct.min_price} minimum.`); continue; }
       // Guardrail 2: filing price wildly off the market price (foreign currency, bad data) means the $ value is fake
       const ip = Number(s.insider_price);
       if (ip > 0 && (ip > price * 3 || ip < price / 3)) {
-        await log("skip", `Skipped ${s.ticker}: the filing says $${ip.toFixed(2)}/share but it trades at $${price.toFixed(2)}, so the dollar size can't be trusted.`, s.ticker); continue;
+        await skip(s, "mismatch", `Skipped ${s.ticker}: the filing says $${ip.toFixed(2)}/share but it trades at $${price.toFixed(2)}, so the dollar size can't be trusted.`); continue;
       }
       // Guardrail 3: thinly traded stocks would give unrealistic paper fills
       const n = Math.min(20, b!.close.length);
       const dollarVol = n ? b!.close.slice(-n).reduce((a, c, i) => a + c * b!.volume[b!.volume.length - n + i], 0) / n : 0;
       if (dollarVol < Number(acct.min_dollar_volume)) {
-        await log("skip", `Skipped ${s.ticker}: only trades about ${usdShort(dollarVol)}/day, under the ${usdShort(Number(acct.min_dollar_volume))} minimum.`, s.ticker); continue;
+        await skip(s, "volume", `Skipped ${s.ticker}: only trades about ${usdShort(dollarVol)}/day, under the ${usdShort(Number(acct.min_dollar_volume))} minimum.`); continue;
       }
       // Guardrail 4: don't chase a stock that already ran up after the filing
       const refIdx = b!.dates.findLastIndex((d) => d <= s.signal_date);
       const ref = refIdx >= 0 ? b!.close[refIdx] : null;
       if (ref && price / ref - 1 > Number(acct.max_runup)) {
-        await log("skip", `Skipped ${s.ticker}: already up ${((price / ref - 1) * 100).toFixed(0)}% since the filing.`, s.ticker); continue;
+        await skip(s, "runup", `Skipped ${s.ticker}: already up ${((price / ref - 1) * 100).toFixed(0)}% since the filing.`); continue;
       }
       const fill = price * (1 + slip(price));
       const shares = Number(acct.position_size) / fill;
