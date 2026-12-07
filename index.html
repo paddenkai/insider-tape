@@ -169,6 +169,8 @@ h2.sec span { font-size: 13px; font-weight: 450; color: var(--ink-2); }
 table.hist { width: 100%; border-collapse: collapse; font-size: 14px; }
 .hist th { text-align: left; font-weight: 560; color: var(--ink-3); font-size: 12.5px; padding: 8px 8px 6px; border-bottom: 1px solid var(--rule); }
 .hist td:first-child { white-space: nowrap; }
+.show-sm { display: none; }
+@media (max-width: 640px) { .show-sm { display: block; white-space: normal; } }
 .hist td { padding: 9px 8px; border-bottom: 1px solid var(--rule); vertical-align: top; }
 .hist .r { text-align: right; }
 .hist .code { font-weight: 640; white-space: nowrap; }
@@ -649,7 +651,7 @@ async function renderBot() {
     h += `<h2 class="sec">Open positions <span>${open.length ? usd(holdings) + " invested" : ""}</span></h2>`;
     h += open.length ? `<table class="hist"><thead><tr><th>Stock</th><th class="hide-sm">Why</th><th class="r">Bought</th><th class="r">Now</th><th class="r">Return</th><th class="r hide-sm">Sells by</th></tr></thead><tbody>
       ${open.map((p) => { const r = Number(p.last_price) / Number(p.entry_price) - 1; return `<tr>
-        <td><a class="code" href="#/t/${encodeURIComponent(p.ticker)}">${esc(p.ticker)}</a><div class="sub">${day(p.opened_at.slice(0, 10))}</div></td>
+        <td><a class="code" href="#/t/${encodeURIComponent(p.ticker)}">${esc(p.ticker)}</a><div class="sub">${day(p.opened_at.slice(0, 10))}</div><div class="sub show-sm">${esc(p.reason)}</div></td>
         <td class="hide-sm">${esc(p.reason)}</td>
         <td class="r">${price(Number(p.entry_price))}</td><td class="r">${price(Number(p.last_price))}</td>
         <td class="r ${pcls(r)}">${pct(r)}</td><td class="r hide-sm">${day(p.exit_after)}</td></tr>`; }).join("")}</tbody></table>`
