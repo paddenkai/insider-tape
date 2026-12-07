@@ -69,3 +69,9 @@ Edge function `bot`, tables `bot_*`. Paper money only; no broker is connected.
 - **Cluster size**: clusters now update their insider count and dollar total as more insiders join within 30 days.
 - **Buying streaks** (`kind = 'streak'`): one officer/director buying on 5+ different days within 30 days, $100K+ total, excluding pre-planned 10b5-1 purchases. Tracked on the scorecard only; the portfolio doesn't trade them yet.
 - **Scorecard** (`bot_scorecard`) shows medians and splits each signal type by buy size, number of insiders, and share price.
+
+## Lessons from the first trades (Dec 7)
+
+- **TISI**: the CFO filed 12 days after buying, and the stock had risen 9% by the time the bot bought. The run-up check now measures from the insiders' average price, and filings made more than 10 days after the trades are skipped (`bot_account.max_filing_lag`).
+- **BWFG**: one director did most of the "cluster" buying. Clusters where a single insider put in over 80% of the money are skipped (`max_top_share`). In the backfill, those clusters had a median 5-day result of −0.1% vs +0.5% for real groups.
+- Scorecard adds a split for on-time vs late filings.

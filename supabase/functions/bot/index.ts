@@ -75,6 +75,15 @@ async function log(action: string, message: string, ticker: string | null = null
   await db.from("bot_log").insert({ action, message, ticker });
 }
 
+// share of a group's dollars that came from its single biggest buyer
+const topShare = (fs: { owner_cik: number; value: number }[]) => {
+  const by = new Map<number, number>();
+  for (const x of fs) by.set(x.owner_cik, (by.get(x.owner_cik) ?? 0) + x.value);
+  const tot = [...by.values()].reduce((a, v) => a + v, 0);
+  return tot > 0 ? Math.max(...by.values()) / tot : 1;
+};
+const maxDate = (ds: (string | null | undefined)[]) => ds.filter(Boolean).sort().at(-1) ?? null;
+
 // ---------- scan: turn filings into signals ----------
 type Filing = {
   accession: string; ticker: string; filed_at: string; owner_cik: number; owner_name: string;
@@ -116,7 +125,7 @@ async function scan(days: number) {
     if (p.kind === "streak" && (lastStreak.get(p.ticker) ?? "") < p.signal_date) lastStreak.set(p.ticker, p.signal_date);
   }
   // clusters that keep growing after they fire: ticker|signal_date -> latest size
-  const grown = new Map<string, { ticker: string; signal_date: string; insiders: number; value: number }>();
+  const grown = new Map<string, { ticker: string; signal_date: string; insiders: number; value: number; top_share: number }>();
 
   const out = new Map<string, any>();
   const add = (s: any) => {
@@ -138,9 +147,11 @@ async function scan(days: number) {
 
     if (EXEC.test(f.owner_title ?? "") && f.value >= EXEC_MIN) {
       add({ ticker: f.ticker, kind: "exec_buy", signal_date: day, filed_at: f.filed_at, value: f.value, insiders: 1, insider_price,
+            last_trade_date: f.trade_date, top_share: 1,
             detail: `${who} bought $${Math.round(f.value).toLocaleString("en-US")}`, accessions: [f.accession] });
     } else if (f.value >= INSIDER_MIN) {
       add({ ticker: f.ticker, kind: "insider_buy", signal_date: day, filed_at: f.filed_at, value: f.value, insiders: 1, insider_price,
+            last_trade_date: f.trade_date, top_share: 1,
             detail: `${who} bought $${Math.round(f.value).toLocaleString("en-US")}`, accessions: [f.accession] });
     }
 
@@ -153,12 +164,13 @@ async function scan(days: number) {
       // cluster already fired; record that more insiders joined
       const members = list.filter((x) => (x.trade_date ?? "") >= addDays(last, -CLUSTER_WINDOW));
       const ppl = new Set(members.map((x) => x.owner_cik));
-      grown.set(`${f.ticker}|${last}`, { ticker: f.ticker, signal_date: last, insiders: ppl.size, value: members.reduce((a, x) => a + x.value, 0) });
+      grown.set(`${f.ticker}|${last}`, { ticker: f.ticker, signal_date: last, insiders: ppl.size, value: members.reduce((a, x) => a + x.value, 0), top_share: topShare(members) });
     }
     if (people.size >= 2 && (!last || last < addDays(day, -CLUSTER_WINDOW))) {
       lastCluster.set(f.ticker, day);
       const total = recent.reduce((a, x) => a + x.value, 0);
       add({ ticker: f.ticker, kind: "cluster", signal_date: day, filed_at: f.filed_at, value: total, insiders: people.size, insider_price,
+            last_trade_date: maxDate(recent.map((x) => x.trade_date)), top_share: topShare(recent),
             detail: `${people.size} insiders bought $${Math.round(total).toLocaleString("en-US")} within ${CLUSTER_WINDOW} days`,
             accessions: recent.map((x) => x.accession) });
     }
@@ -176,6 +188,7 @@ async function scan(days: number) {
     if (days.size >= STREAK_DAYS && streakValue >= STREAK_MIN && (!lastS || lastS < addDays(day, -CLUSTER_WINDOW))) {
       lastStreak.set(f.ticker, day);
       add({ ticker: f.ticker, kind: "streak", signal_date: day, filed_at: f.filed_at, value: streakValue, insiders: 1, insider_price,
+            last_trade_date: maxDate([...days]), top_share: 1,
             detail: `${who} bought on ${days.size} different days, $${Math.round(streakValue).toLocaleString("en-US")} total`,
             accessions: mine.map((x) => x.accession) });
     }
@@ -191,7 +204,7 @@ async function scan(days: number) {
   let grew = 0;
   for (const g of grown.values()) {
     const { data } = await db.from("bot_signals")
-      .update({ insiders: g.insiders, value: g.value, detail: `${g.insiders} insiders bought $${Math.round(g.value).toLocaleString("en-US")} within ${CLUSTER_WINDOW} days` })
+      .update({ insiders: g.insiders, value: g.value, top_share: g.top_share, detail: `${g.insiders} insiders bought $${Math.round(g.value).toLocaleString("en-US")} within ${CLUSTER_WINDOW} days` })
       .eq("ticker", g.ticker).eq("kind", "cluster").eq("signal_date", g.signal_date).lt("insiders", g.insiders).select("id");
     grew += data?.length ?? 0;
   }
@@ -331,11 +344,22 @@ async function trade() {
       if (dollarVol < Number(acct.min_dollar_volume)) {
         await skip(s, "volume", `Skipped ${s.ticker}: only trades about ${usdShort(dollarVol)}/day, under the ${usdShort(Number(acct.min_dollar_volume))} minimum.`); continue;
       }
-      // Guardrail 4: don't chase a stock that already ran up after the filing
+      // Guardrail 4: don't chase. Measure from what the insiders actually paid (falls back to the filing-day close).
       const refIdx = b!.dates.findLastIndex((d) => d <= s.signal_date);
-      const ref = refIdx >= 0 ? b!.close[refIdx] : null;
+      const ref = ip > 0 ? ip : refIdx >= 0 ? b!.close[refIdx] : null;
       if (ref && price / ref - 1 > Number(acct.max_runup)) {
-        await skip(s, "runup", `Skipped ${s.ticker}: already up ${((price / ref - 1) * 100).toFixed(0)}% since the filing.`); continue;
+        await skip(s, "runup", `Skipped ${s.ticker}: already up ${((price / ref - 1) * 100).toFixed(0)}% from ${ip > 0 ? "what the insiders paid" : "the filing"}.`); continue;
+      }
+      // Guardrail 5: late filings — the trades are old news and the price may have moved
+      if (s.last_trade_date) {
+        const lag = Math.round((new Date(s.signal_date + "T12:00:00Z").getTime() - new Date(s.last_trade_date + "T12:00:00Z").getTime()) / 864e5);
+        if (lag > Number(acct.max_filing_lag)) {
+          await skip(s, "stale", `Skipped ${s.ticker}: filed ${lag} days after the trades, too late to act on.`); continue;
+        }
+      }
+      // Guardrail 6: a "cluster" that's mostly one person isn't really a group
+      if (s.kind === "cluster" && Number(s.top_share) > Number(acct.max_top_share)) {
+        await skip(s, "concentrated", `Skipped ${s.ticker}: one insider put in ${Math.round(Number(s.top_share) * 100)}% of the group's money.`); continue;
       }
       const fill = price * (1 + slip(price));
       const shares = Number(acct.position_size) / fill;
