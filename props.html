@@ -288,6 +288,7 @@ nav.views .out { margin-left: auto; color: var(--ink-3); }
 .court { display: inline-block; font-size: 11.5px; font-weight: 650; padding: 1px 7px; border-radius: 999px; margin-left: 6px; vertical-align: 2px; }
 .court.on { background: var(--buy-wash); color: var(--buy); }
 .court.off { background: var(--rule); color: var(--ink-2); }
+.adjn { color: var(--gold); font-size: 13px; margin-top: 2px; }
 .side { display: inline-block; font-size: 11.5px; font-weight: 750; padding: 1px 7px; border-radius: 5px; margin-right: 6px; vertical-align: 2px; letter-spacing: .03em; }
 .side.yes { background: var(--buy-wash); color: var(--buy); }
 .side.no { background: var(--sell-wash); color: var(--sell); }
@@ -419,6 +420,15 @@ const skeleton = (n = 6) => Array.from({ length: n }, () => `<div class="skel"><
 const errorBox = (e) => `<div class="err">${esc(e.message || e)}</div>`;
 const court = (v) => v == null ? "" : `<span class="court ${v ? "on" : "off"}">${v ? "On court" : "Bench"}</span>`;
 const qf = (v) => v == null || Math.abs(v - 1) < 0.04 ? "" : ` · ${v > 1 ? "usually better" : "usually worse"} in the quarters left (${v > 1 ? "+" : "−"}${Math.abs(Math.round((v - 1) * 100))}%)`;
+function adjNotes(a, seasonAvg) {
+  if (!a) return "";
+  const n = [];
+  if (a.mkt != null) n.push(`Kalshi pregame expected ${Number(a.mkt).toFixed(1)}${seasonAvg != null ? ` (season ${Number(seasonAvg).toFixed(1)})` : ""}`);
+  if (a.rest === 0) n.push("2nd night of back-to-back");
+  if (a.miss) n.push(`teammates out (${Math.round(a.miss)} pts/game missing)`);
+  if (a.disp != null && a.disp >= 1.3) n.push("swingy scorer");
+  return n.length ? `<div class="adjn">${n.map(esc).join(" · ")}</div>` : "";
+}
 const periodLabel = (p) => p == null ? "" : p <= 4 ? `Q${p}` : p === 5 ? "OT" : `${p - 4}OT`;
 
 // ---------- scanner heartbeat ----------
@@ -455,7 +465,7 @@ function propRow(r) {
   return `<li class="prop ${r.flagged_side ? "flag" : ""}">
     <div class="pl"><div class="nm"><a href="#/p/${encodeURIComponent(pkey(r.player))}" style="text-decoration:none">${esc(r.player)}</a>${court(r.oncourt)}</div><div class="ln">${r.line}+<small>${statLabel(r.stat)}</small></div></div>
     <div class="sit">Has <b>${r.current}</b>, needs <b>${r.need}</b> more · ~${num(r.exp_min_left).toFixed(0)} of his min left
-      <div>${r.season_avg != null ? `Season avg ${num(r.season_avg).toFixed(1)}` : "No season average"}${qf(r.qfactor)}${r.fouls >= 4 ? ` · <span class="neg">${r.fouls} fouls</span>` : ""}</div>
+      <div>${r.season_avg != null ? `Season avg ${num(r.season_avg).toFixed(1)}` : "No season average"}${qf(r.qfactor)}${r.fouls >= 4 ? ` · <span class="neg">${r.fouls} fouls</span>` : ""}</div>${adjNotes(r.adj, r.season_avg)}
       <div class="prog"><i style="width:${pctDone}%"></i></div></div>
     <div class="vs"><div class="nums"><span>Kalshi<b>${cents(r.yes_ask)}</b></span><span class="mdl">Model<b>${pctp(r.model_prob)}</b></span></div>
       ${gauge(num(r.yes_ask), num(r.model_prob))}${edgeTag}</div>
@@ -506,7 +516,7 @@ function pickRow(p) {
   return `<li class="prop pick">
     <div class="pl"><div class="nm"><a href="#/p/${encodeURIComponent(pkey(p.player))}" style="text-decoration:none">${esc(p.player)}</a>${court(p.oncourt)}</div><div class="ln"><span class="side ${p.side}">${p.side.toUpperCase()}</span>${p.line}+<small>${statLabel(p.stat)}</small></div></div>
     <div class="sit">Had <b>${p.current}</b>, needed <b>${p.need}</b> with ${num(p.game_min_left).toFixed(0)} game min left (${periodLabel(p.period)})
-      <div>${p.season_avg != null ? `Season avg ${num(p.season_avg).toFixed(1)} · ` : ""}margin ${p.margin}${qf(p.qfactor)} · ${when(p.ts)}</div></div>
+      <div>${p.season_avg != null ? `Season avg ${num(p.season_avg).toFixed(1)} · ` : ""}margin ${p.margin}${qf(p.qfactor)} · ${when(p.ts)}</div>${adjNotes(p.adj, p.season_avg)}</div>
     <div class="vs"><div class="nums"><span>Paid<b>${cents(p.ask)}</b></span><span class="mdl">Model<b>${pctp(p.model_prob)}</b></span></div>${res}</div>
   </li>`;
 }
@@ -582,6 +592,10 @@ async function renderScore() {
       ${splitTable("By quarter", settled, (r) => r.period == null ? null : r.period <= 4 ? `Q${r.period}` : "OT", ["Q1", "Q2", "Q3", "Q4", "OT"])}
       ${splitTable("By on-court status", settled, (r) => r.oncourt == null ? "Unknown" : r.oncourt ? "On court" : "On the bench", ["On court", "On the bench", "Unknown"])}
       ${splitTable("By quarter adjustment", settled, (r) => r.qfactor == null ? "No play-by-play history" : r.qfactor >= 1.05 ? "Model boosted him" : r.qfactor <= 0.95 ? "Model marked him down" : "About normal", ["Model boosted him", "About normal", "Model marked him down", "No play-by-play history"])}
+      ${splitTable("Kalshi pregame anchor", settled, (r) => !r.adj || r.adj.mkt == null ? "No pregame price" : r.adj.mktf < 0.95 ? "Market expected less than his average" : r.adj.mktf > 1.05 ? "Market expected more than his average" : "Market ≈ his average", ["Market expected more than his average", "Market ≈ his average", "Market expected less than his average", "No pregame price"])}
+      ${splitTable("Rest", settled, (r) => !r.adj || r.adj.rest == null ? "Unknown" : r.adj.rest === 0 ? "Back-to-back" : "Rested", ["Rested", "Back-to-back", "Unknown"])}
+      ${splitTable("Teammates out", settled, (r) => r.adj && r.adj.miss >= 10 ? "10+ pts/game missing" : "Full-ish roster", ["Full-ish roster", "10+ pts/game missing"])}
+      ${splitTable("Consistency", settled, (r) => !r.adj || r.adj.disp == null ? "Unknown" : r.adj.disp >= 1.3 ? "Swingy" : "Steady", ["Steady", "Swingy", "Unknown"])}
       ${splitTable("By season data", settled, (r) => r.season_avg != null ? "Had season average" : "No season average", ["Had season average", "No season average"])}
       </tbody></table>`;
     }
