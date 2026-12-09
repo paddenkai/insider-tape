@@ -81,3 +81,18 @@ Edge function `bot`, tables `bot_*`. Paper money only; no broker is connected.
 - **Scorecard splits**: how much the buy grew the insider's stake (`stake_growth`, 10 = first stake), and how far below its 1-year high the stock was at the filing (`drawdown`).
 - **Industry cap**: at most 3 positions per industry (SEC industry code, `sec_industry`). Each signal gets a strength score: type (cluster/streak 3, CEO/CFO 2) + size (log of $ vs $250K) + 0.5 for 3+ insiders + up to 0.5 for stake growth. A new signal replaces the weakest position in a full industry only if it beats it by 0.5+ (`bot_account.max_per_industry`, `replace_margin`).
 - **Phone alerts**: buys and sells are pushed to ntfy.sh (topic stored in vault as `ntfy_topic`). `?mode=ping` sends a test.
+
+## Prop Tape (`props.html`)
+
+Paper-only scanner for Kalshi live NBA player props. The scanner (`prop_scanner.py`) runs on Kai's Mac and pushes to the `props_*` tables through `props_push(token, payload)`, which checks a token stored in Vault as `props_push_token`. The page only reads.
+
+| Table / view | What's in it |
+|---|---|
+| `props_status` | one row: scanner heartbeat (last scan, live games, picks today) |
+| `props_games` | live games: score, period, clock, Kalshi feed age |
+| `props_board` | every live prop with Kalshi price, model chance and edge (rows older than 10 min are dropped) |
+| `props_picks` | props the model flagged (edge 8+ points after fees) |
+| `props_snapshots` | every prop every 3 min, for calibration (kept 90 days) |
+| `props_results` | settled outcomes from Kalshi |
+| `props_pick_results` | view: picks + outcome + paper P&L at $15/pick |
+| `props_calibration` | view: model vs market vs actual hit rate, Brier scores |
