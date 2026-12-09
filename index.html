@@ -646,13 +646,13 @@ async function renderBot() {
         <div class="sub"><span class="${chg >= 0 ? "up" : "down"}">${pct(chg)}</span> since ${new Date(acct.started_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}${acct.paused ? " · Paused" : ""}</div></div>
       <div class="facts"><div><b>${usd(acct.cash)}</b>Cash</div><div><b>${open.length}/${acct.max_positions}</b>Positions</div><div><b>${closed.length ? `${wins}/${closed.length}` : "—"}</b>Winners</div></div>
     </section>
-    <p class="rules">Buys ${usd(acct.position_size)} of each stock when ${acct.kinds.map((k) => ({ cluster: "cluster buys", streak: "buying streaks", exec_buy: "big CEO/CFO buys", insider_buy: "officer/director buys" })[k]).join(" or ")} worth ${money(acct.min_value)}+ get filed. Sells after ${acct.hold_days} trading days, at a ${Math.round(acct.stop_pct * 100)}% loss, or when 2+ insiders start selling. Skips stocks under $${acct.min_price}, stocks trading under ${money(acct.min_dollar_volume)} a day, stocks already up ${Math.round(acct.max_runup * 100)}%+ from what the insiders paid, filings made more than ${acct.max_filing_lag} days after the trades, clusters where one person put in over ${Math.round(acct.max_top_share * 100)}% of the money, and filings whose price doesn't match the market. Trades only while prices are live (no holidays), with a small cost added to each fill.</p>
+    <p class="rules">Buys ${usd(acct.position_size)} of each stock when ${acct.kinds.map((k) => ({ cluster: "cluster buys", streak: "buying streaks", exec_buy: "big CEO/CFO buys", insider_buy: "officer/director buys" })[k]).join(" or ")} worth ${money(acct.min_value)}+ get filed. Sells after ${acct.hold_days} trading days, at a ${Math.round(acct.stop_pct * 100)}% loss, or when 2+ insiders start selling. Skips stocks under $${acct.min_price}, stocks trading under ${money(acct.min_dollar_volume)} a day, stocks already up ${Math.round(acct.max_runup * 100)}%+ from what the insiders paid, filings made more than ${acct.max_filing_lag} days after the trades, clusters where one person put in over ${Math.round(acct.max_top_share * 100)}% of the money, and filings whose price doesn't match the market. Holds at most ${acct.max_per_industry} stocks per industry, swapping out the weakest when a clearly stronger signal comes along. Trades only while prices are live (no holidays), with a small cost added to each fill.</p>
     ${equityChart(equity)}`;
 
     h += `<h2 class="sec">Open positions <span>${open.length ? usd(holdings) + " invested" : ""}</span></h2>`;
     h += open.length ? `<table class="hist"><thead><tr><th>Stock</th><th class="hide-sm">Why</th><th class="r">Bought</th><th class="r">Now</th><th class="r">Return</th><th class="r hide-sm">Sells by</th></tr></thead><tbody>
       ${open.map((p) => { const r = Number(p.last_price) / Number(p.entry_price) - 1; return `<tr>
-        <td><a class="code" href="#/t/${encodeURIComponent(p.ticker)}">${esc(p.ticker)}</a><div class="sub">${day(p.opened_at.slice(0, 10))}</div><div class="sub show-sm">${esc(p.reason)}</div></td>
+        <td><a class="code" href="#/t/${encodeURIComponent(p.ticker)}">${esc(p.ticker)}</a><div class="sub">${day(p.opened_at.slice(0, 10))}</div><div class="sub show-sm">${esc(p.reason)}</div>${p.industry ? `<div class="sub">${esc(p.industry)}${p.strength != null ? ` · strength ${Number(p.strength).toFixed(1)}` : ""}</div>` : ""}</td>
         <td class="hide-sm">${esc(p.reason)}</td>
         <td class="r">${price(Number(p.entry_price))}</td><td class="r">${price(Number(p.last_price))}</td>
         <td class="r ${pcls(r)}">${pct(r)}</td><td class="r hide-sm">${day(p.exit_after)}</td></tr>`; }).join("")}</tbody></table>`
@@ -667,8 +667,8 @@ async function renderBot() {
     }
 
     // scorecard
-    const GRPS = [["size", "By size of buy"], ["insiders", "By number of insiders"], ["timing", "By how fast it was filed"], ["price", "By share price"]];
-    const ORDER = { "$1M+ bought": 0, "$250K–1M bought": 1, "Under $250K bought": 2, "3+ insiders": 0, "2 insiders": 1, "Filed within 5 days": 0, "Filed 6+ days late": 1, "$5+": 0, "$1–5": 1, "Under $1": 2 };
+    const GRPS = [["size", "By size of buy"], ["stake", "By how much it grew their stake"], ["dip", "By where the stock was vs its 1-year high"], ["insiders", "By number of insiders"], ["timing", "By how fast it was filed"], ["price", "By share price"]];
+    const ORDER = { "$1M+ bought": 0, "$250K–1M bought": 1, "Under $250K bought": 2, "3+ insiders": 0, "2 insiders": 1, "Filed within 5 days": 0, "Filed 6+ days late": 1, "Doubled stake or more": 0, "Grew stake 10–100%": 1, "Grew stake under 10%": 2, "20%+ below 1-year high": 0, "Within 20% of high": 1, "$5+": 0, "$1–5": 1, "Under $1": 2 };
     const byKind = Object.keys(KINDS).map((k) => ({ k, total: score.find((r) => r.kind === k && r.grp == null),
       groups: GRPS.map(([g, label]) => ({ label, rows: score.filter((r) => r.kind === k && r.grp === g).sort((a, b) => (ORDER[a.bucket] ?? 9) - (ORDER[b.bucket] ?? 9)) })).filter((x) => x.rows.length) }));
     const cell = (med, beat, n) => n ? `<span class="${pcls(med)}">${pct(med)}</span><div class="sub">${Math.round(beat * 100)}% beat · ${n}</div>` : `<span class="sub">waiting</span>`;

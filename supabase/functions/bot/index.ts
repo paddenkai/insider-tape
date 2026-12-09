@@ -83,19 +83,26 @@ const topShare = (fs: { owner_cik: number; value: number }[]) => {
   return tot > 0 ? Math.max(...by.values()) / tot : 1;
 };
 const maxDate = (ds: (string | null | undefined)[]) => ds.filter(Boolean).sort().at(-1) ?? null;
+// shares bought as a share of what the insider held before (10 = first stake)
+const stakeGrowth = (bought: number, after: number) => {
+  if (!(bought > 0)) return null;
+  const before = after - bought;
+  return before <= 0 ? 10 : bought / before;
+};
 
 // ---------- scan: turn filings into signals ----------
 type Filing = {
   accession: string; ticker: string; filed_at: string; owner_cik: number; owner_name: string;
   owner_title: string; is_officer: boolean; is_director: boolean; value: number; shares: number; trade_date: string;
   dates: Set<string>;
+  after: number;   // shares held after this filing's buys (largest account)
 };
 
 async function loadBuys(sinceIso: string): Promise<Filing[]> {
   const rows: any[] = [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await db.from("insider_trades")
-      .select("accession,ticker,filed_at,owner_cik,owner_name,owner_title,is_officer,is_director,value,shares,trade_date,planned")
+      .select("accession,ticker,filed_at,owner_cik,owner_name,owner_title,is_officer,is_director,value,shares,shares_after,trade_date,planned")
       .eq("code", "P").eq("derivative", false).eq("planned", false).eq("suspect", false).not("ticker", "is", null)
       .gte("filed_at", sinceIso).order("filed_at").range(from, from + 999);
     if (error) throw error;
@@ -105,8 +112,8 @@ async function loadBuys(sinceIso: string): Promise<Filing[]> {
   const byAcc = new Map<string, Filing>();
   for (const r of rows) {
     const f = byAcc.get(r.accession);
-    if (f) { f.value += Number(r.value ?? 0); f.shares += Number(r.value != null ? r.shares ?? 0 : 0); if (r.trade_date > f.trade_date) f.trade_date = r.trade_date; if (r.trade_date) f.dates.add(r.trade_date); }
-    else byAcc.set(r.accession, { ...r, value: Number(r.value ?? 0), shares: Number(r.value != null ? r.shares ?? 0 : 0), dates: new Set(r.trade_date ? [r.trade_date] : []) });
+    if (f) { f.value += Number(r.value ?? 0); f.shares += Number(r.value != null ? r.shares ?? 0 : 0); if (r.trade_date > f.trade_date) f.trade_date = r.trade_date; if (r.trade_date) f.dates.add(r.trade_date); f.after = Math.max(f.after, Number(r.shares_after ?? 0)); }
+    else byAcc.set(r.accession, { ...r, value: Number(r.value ?? 0), shares: Number(r.value != null ? r.shares ?? 0 : 0), dates: new Set(r.trade_date ? [r.trade_date] : []), after: Number(r.shares_after ?? 0) });
   }
   return [...byAcc.values()].sort((a, b) => a.filed_at.localeCompare(b.filed_at));
 }
@@ -147,11 +154,11 @@ async function scan(days: number) {
 
     if (EXEC.test(f.owner_title ?? "") && f.value >= EXEC_MIN) {
       add({ ticker: f.ticker, kind: "exec_buy", signal_date: day, filed_at: f.filed_at, value: f.value, insiders: 1, insider_price,
-            last_trade_date: f.trade_date, top_share: 1,
+            last_trade_date: f.trade_date, top_share: 1, stake_growth: stakeGrowth(f.shares, f.after),
             detail: `${who} bought $${Math.round(f.value).toLocaleString("en-US")}`, accessions: [f.accession] });
     } else if (f.value >= INSIDER_MIN) {
       add({ ticker: f.ticker, kind: "insider_buy", signal_date: day, filed_at: f.filed_at, value: f.value, insiders: 1, insider_price,
-            last_trade_date: f.trade_date, top_share: 1,
+            last_trade_date: f.trade_date, top_share: 1, stake_growth: stakeGrowth(f.shares, f.after),
             detail: `${who} bought $${Math.round(f.value).toLocaleString("en-US")}`, accessions: [f.accession] });
     }
 
@@ -189,6 +196,7 @@ async function scan(days: number) {
       lastStreak.set(f.ticker, day);
       add({ ticker: f.ticker, kind: "streak", signal_date: day, filed_at: f.filed_at, value: streakValue, insiders: 1, insider_price,
             last_trade_date: maxDate([...days]), top_share: 1,
+            stake_growth: stakeGrowth(mine.filter((x) => [...x.dates].some((d) => d >= windowStart)).reduce((a, x) => a + x.shares, 0), f.after),
             detail: `${who} bought on ${days.size} different days, $${Math.round(streakValue).toLocaleString("en-US")} total`,
             accessions: mine.map((x) => x.accession) });
     }
@@ -241,6 +249,11 @@ async function score(limit: number) {
       if (idx >= 0) {
         const sIdx = spy.dates.indexOf(b.dates[idx]);
         update.entry_date = b.dates[idx];
+        if (idx > 0) {
+          // how far below its 1-year high the stock was when the insiders' filing came out
+          const hi = Math.max(...b.close.slice(Math.max(0, idx - 252), idx));
+          update.drawdown = hi > 0 ? b.close[idx - 1] / hi - 1 : null;
+        }
         update.entry_price = b.open[idx];
         update.spy_entry = sIdx >= 0 ? spy.open[sIdx] : null;
         for (const n of [5, 20, 60]) {
@@ -265,6 +278,61 @@ async function skip(s: any, key: string, message: string) {
   await log("skip", message, s.ticker);
 }
 
+// ---------- industries (SEC industry codes) ----------
+const MAJOR: Record<string, string> = {
+  "01": "Agriculture", "10": "Mining", "12": "Coal", "13": "Oil & gas", "15": "Construction", "16": "Construction", "17": "Construction",
+  "20": "Food & beverage", "22": "Textiles", "23": "Apparel", "24": "Lumber", "25": "Furniture", "26": "Paper", "27": "Publishing",
+  "28": "Pharma & chemicals", "29": "Petroleum refining", "30": "Rubber & plastics", "31": "Leather", "32": "Building materials",
+  "33": "Metals", "34": "Metal products", "35": "Machinery & computers", "36": "Electronics & chips", "37": "Autos & aerospace",
+  "38": "Medical & lab instruments", "39": "Manufacturing", "40": "Railroads", "42": "Trucking", "44": "Shipping", "45": "Airlines",
+  "46": "Pipelines", "47": "Transportation services", "48": "Telecom & media", "49": "Utilities", "50": "Wholesale", "51": "Wholesale",
+  "52": "Retail", "53": "Retail", "54": "Retail", "55": "Auto dealers", "56": "Retail", "57": "Retail", "58": "Restaurants", "59": "Retail",
+  "60": "Banks", "61": "Lenders", "62": "Brokers & exchanges", "63": "Insurance", "64": "Insurance", "65": "Real estate",
+  "67": "Holding & investment cos", "70": "Hotels", "72": "Personal services", "73": "Software & services", "75": "Auto services",
+  "78": "Entertainment", "79": "Entertainment", "80": "Health services", "82": "Education", "87": "Engineering & research",
+};
+let SEC_UA = "MiniTerminal/0.1 personal-research";
+async function industryOf(ticker: string): Promise<string | null> {
+  const { data: hit } = await db.from("sec_industry").select("industry").eq("ticker", ticker).maybeSingle();
+  if (hit?.industry) return hit.industry;
+  const { data: t } = await db.from("sec_tickers").select("cik").eq("ticker", ticker).maybeSingle();
+  if (!t?.cik) return null;
+  const res = await fetch(`https://data.sec.gov/submissions/CIK${String(t.cik).padStart(10, "0")}.json`, { headers: { "User-Agent": SEC_UA } });
+  if (!res.ok) { await res.body?.cancel(); return null; }
+  const j = await res.json();
+  const sic = Number(j.sic) || null;
+  const industry = sic ? (MAJOR[String(sic).padStart(4, "0").slice(0, 2)] ?? (j.sicDescription || `SIC ${sic}`)) : null;
+  await db.from("sec_industry").upsert({ ticker, sic, sic_desc: j.sicDescription ?? null, industry, updated_at: new Date().toISOString() });
+  return industry;
+}
+
+// How strong a signal is, for choosing between positions in a crowded industry.
+// Type (clusters and streaks > CEO/CFO buys) + size of the buy + extra insiders + how much it grew their stake.
+function strength(s: any): number {
+  const base: Record<string, number> = { cluster: 3, streak: 3, exec_buy: 2, insider_buy: 1 };
+  const size = Math.max(-1, Math.min(2, Math.log10(Math.max(Number(s.value) || 1, 1) / 250_000)));
+  const people = s.kind === "cluster" && s.insiders >= 3 ? 0.5 : 0;
+  const g = Number(s.stake_growth);
+  const stake = g >= 1 ? 0.5 : g >= 0.1 ? 0.25 : 0;
+  return Math.round(((base[s.kind] ?? 1) + size + people + stake) * 100) / 100;
+}
+
+// ---------- phone alerts (ntfy.sh) ----------
+async function notify(title: string, message: string, tags = "chart_with_upwards_trend") {
+  try {
+    const topic = await secret("ntfy_topic");
+    if (!topic) return;
+    await fetch(`https://ntfy.sh/${topic}`, {
+      method: "POST", body: message,
+      headers: { Title: title, Tags: tags, Click: "https://paddenkai.github.io/insider-tape/#/bot" },
+    });
+  } catch { /* alerts are best-effort */ }
+}
+async function secret(name: string): Promise<string | null> {
+  const { data } = await db.rpc("get_service_secret", { p_name: name });
+  return (data as string) ?? null;
+}
+
 // ---------- trade ----------
 const usdShort = (v: number) => v >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : `$${Math.round(v / 1e3)}K`;
 const slip = (price: number) => (price >= 5 ? 0.002 : 0.01); // spread/impact estimate, each way
@@ -280,6 +348,19 @@ async function trade() {
   if (marketOpen() && !live && etParts().mins < 9 * 60 + 45) await log("skip", "Market looks closed today (prices aren't updating), so no trades.");
   let cash = Number(acct.cash);
   const actions: string[] = [];
+  const closePos = async (p: any, price: number, why: string) => {
+    const fill = price * (1 - slip(price));
+    const proceeds = fill * Number(p.shares);
+    cash += proceeds;
+    await db.from("bot_positions").update({
+      closed_at: new Date().toISOString(), exit_price: fill, proceeds, pnl: proceeds - Number(p.cost), exit_reason: why,
+    }).eq("id", p.id);
+    const pct = (fill / Number(p.entry_price) * 100 - 100).toFixed(1);
+    const msg = `Sold ${p.ticker} at $${fill.toFixed(2)} (${Number(pct) >= 0 ? "+" : ""}${pct}%). ${why}.`;
+    await log("sell", msg, p.ticker);
+    await notify(`Bot sold ${p.ticker} (${Number(pct) >= 0 ? "+" : ""}${pct}%)`, why, Number(pct) >= 0 ? "white_check_mark" : "small_red_triangle_down");
+    actions.push(`sell ${p.ticker}`);
+  };
 
   // mark + exits
   const { data: positions } = await db.from("bot_positions").select("*").is("closed_at", null);
@@ -287,7 +368,14 @@ async function trade() {
     const b = await yahoo(p.ticker);
     const price = b?.last ?? null;
     if (price == null) continue;
-    await db.from("bot_positions").update({ last_price: price, last_checked: new Date().toISOString() }).eq("id", p.id);
+    const patch: Record<string, unknown> = { last_price: price, last_checked: new Date().toISOString() };
+    if (!p.industry) patch.industry = await industryOf(p.ticker);
+    if (p.strength == null && p.signal_id) {
+      const { data: sig } = await db.from("bot_signals").select("*").eq("id", p.signal_id).maybeSingle();
+      if (sig) patch.strength = strength(sig);
+    }
+    await db.from("bot_positions").update(patch).eq("id", p.id);
+    Object.assign(p, patch);
     if (!open || acct.paused) continue;
 
     let why: string | null = null;
@@ -299,23 +387,14 @@ async function trade() {
       const sellers = new Set((sells ?? []).map((s: any) => s.owner_cik));
       if (sellers.size >= 2) why = `${sellers.size} insiders started selling`;
     }
-    if (why) {
-      const fill = price * (1 - slip(price));
-      const proceeds = fill * Number(p.shares);
-      cash += proceeds;
-      await db.from("bot_positions").update({
-        closed_at: new Date().toISOString(), exit_price: fill, proceeds, pnl: proceeds - Number(p.cost), exit_reason: why,
-      }).eq("id", p.id);
-      const pct = (fill / Number(p.entry_price) * 100 - 100).toFixed(1);
-      await log("sell", `Sold ${p.ticker} at $${fill.toFixed(2)} (${Number(pct) >= 0 ? "+" : ""}${pct}%). ${why}.`, p.ticker);
-      actions.push(`sell ${p.ticker}`);
-    }
+    if (why) await closePos(p, price, why);
   }
 
   // entries
   if (open && !acct.paused) {
-    const { data: openNow } = await db.from("bot_positions").select("ticker,signal_id").is("closed_at", null);
-    const held = new Set((openNow ?? []).map((p: any) => p.ticker));
+    const { data: openNow } = await db.from("bot_positions").select("*").is("closed_at", null);
+    const openList: any[] = [...(openNow ?? [])];
+    const held = new Set(openList.map((p: any) => p.ticker));
     const { data: everTraded } = await db.from("bot_positions").select("signal_id");
     const used = new Set((everTraded ?? []).map((p: any) => p.signal_id));
     const fresh = new Date(Date.now() - 4 * 864e5).toISOString();
@@ -361,6 +440,23 @@ async function trade() {
       if (s.kind === "cluster" && Number(s.top_share) > Number(acct.max_top_share)) {
         await skip(s, "concentrated", `Skipped ${s.ticker}: one insider put in ${Math.round(Number(s.top_share) * 100)}% of the group's money.`); continue;
       }
+      // Industry cap: keep only the strongest few positions per industry, swapping out the weakest for a clearly better one
+      const industry = await industryOf(s.ticker);
+      const power = strength(s);
+      if (industry) {
+        const same = openList.filter((p) => p.industry === industry);
+        if (same.length >= Number(acct.max_per_industry)) {
+          const weakest = same.reduce((a, p) => (Number(p.strength ?? 0) < Number(a.strength ?? 0) ? p : a));
+          if (power < Number(weakest.strength ?? 0) + Number(acct.replace_margin)) {
+            await skip(s, "industry", `Skipped ${s.ticker}: already holding ${same.length} ${industry} stocks with signals at least as strong.`); continue;
+          }
+          const wb = await yahoo(weakest.ticker);
+          if (!wb?.last) { await skip(s, "industry", `Skipped ${s.ticker}: ${industry} is full and ${weakest.ticker} couldn't be priced to swap out.`); continue; }
+          await closePos(weakest, wb.last, `Replaced by ${s.ticker}, a stronger ${industry} signal (${power} vs ${weakest.strength})`);
+          openList.splice(openList.indexOf(weakest), 1);
+          held.delete(weakest.ticker);
+        }
+      }
       const fill = price * (1 + slip(price));
       const shares = Number(acct.position_size) / fill;
       const cost = shares * fill;
@@ -369,10 +465,12 @@ async function trade() {
       const { error } = await db.from("bot_positions").insert({
         signal_id: s.id, ticker: s.ticker, entry_price: fill, shares, cost,
         stop_price: fill * (1 - Number(acct.stop_pct)), exit_after: addTradingDays(today, acct.hold_days),
-        reason: s.detail, last_price: price, last_checked: new Date().toISOString(),
+        reason: s.detail, last_price: price, last_checked: new Date().toISOString(), industry, strength: power,
       });
       if (error) throw error;
+      openList.push({ ticker: s.ticker, industry, strength: power });
       await log("buy", `Bought $${cost.toFixed(0)} of ${s.ticker} at $${fill.toFixed(2)}. ${s.detail}.`, s.ticker);
+      await notify(`Bot bought ${s.ticker}`, `${s.detail}. $${cost.toFixed(0)} at $${fill.toFixed(2)}${industry ? ` (${industry})` : ""}.`);
       actions.push(`buy ${s.ticker}`);
     }
   }
@@ -394,9 +492,11 @@ Deno.serve(async (req) => {
   const params = new URL(req.url).searchParams;
   const mode = params.get("mode") ?? "run";
   try {
-    const { data: secret } = await db.rpc("get_service_secret", { p_name: "cron_secret" });
-    if (!secret || req.headers.get("x-cron-secret") !== secret) return json({ error: "Unauthorized" }, 401);
+    const cron = await secret("cron_secret");
+    if (!cron || req.headers.get("x-cron-secret") !== cron) return json({ error: "Unauthorized" }, 401);
+    SEC_UA = (await secret("sec_user_agent")) ?? SEC_UA;
     const out: Record<string, unknown> = { mode };
+    if (mode === "ping") { await notify("Insider Tape alerts are on", "You'll get a note like this whenever the paper bot buys or sells."); return json(out); }
     if (mode === "scan" || mode === "run") out.scan = await scan(Number(params.get("days") ?? 3));
     if (mode === "score" || mode === "run") out.score = await score(Number(params.get("limit") ?? 120));
     if (mode === "run") out.trade = await trade();

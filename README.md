@@ -75,3 +75,9 @@ Edge function `bot`, tables `bot_*`. Paper money only; no broker is connected.
 - **TISI**: the CFO filed 12 days after buying, and the stock had risen 9% by the time the bot bought. The run-up check now measures from the insiders' average price, and filings made more than 10 days after the trades are skipped (`bot_account.max_filing_lag`).
 - **BWFG**: one director did most of the "cluster" buying. Clusters where a single insider put in over 80% of the money are skipped (`max_top_share`). In the backfill, those clusters had a median 5-day result of −0.1% vs +0.5% for real groups.
 - Scorecard adds a split for on-time vs late filings.
+
+## Dec 8 additions
+
+- **Scorecard splits**: how much the buy grew the insider's stake (`stake_growth`, 10 = first stake), and how far below its 1-year high the stock was at the filing (`drawdown`).
+- **Industry cap**: at most 3 positions per industry (SEC industry code, `sec_industry`). Each signal gets a strength score: type (cluster/streak 3, CEO/CFO 2) + size (log of $ vs $250K) + 0.5 for 3+ insiders + up to 0.5 for stake growth. A new signal replaces the weakest position in a full industry only if it beats it by 0.5+ (`bot_account.max_per_industry`, `replace_margin`).
+- **Phone alerts**: buys and sells are pushed to ntfy.sh (topic stored in vault as `ntfy_topic`). `?mode=ping` sends a test.
