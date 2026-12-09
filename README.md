@@ -98,3 +98,5 @@ Paper-only scanner for Kalshi live NBA player props. The scanner (`prop_scanner.
 | `props_calibration` | view: model vs market vs actual hit rate, Brier scores |
 
 The scanner also keeps an ESPN play-by-play history on the Mac (`pbp_history.py`): each player's minutes and production by quarter, blowout vs close 4th-quarter minutes, and live on-court status from substitutions. Board and pick rows carry `oncourt` (1/0/null) and `qfactor` (season-rate multiplier for the quarters left).
+
+`props_players` (one row per player, refreshed each morning by `prop_scanner.py history` via `props_push_players`) feeds the Players tab: season line, minutes/points by quarter, Q4 minutes in close games vs blowouts, line hit rates, home/away, rest and win/loss splits, and the last 20 games.

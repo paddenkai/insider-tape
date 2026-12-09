@@ -297,6 +297,53 @@ nav.views .out { margin-left: auto; color: var(--ink-3); }
 .cal td .bar b { position: absolute; top: -3px; width: 2px; height: 14px; background: var(--focus); }
 .verdict2 { font-size: 15px; margin: 12px 0 0; padding: 12px 14px; border-radius: var(--radius); background: var(--sheet); border: 1px solid var(--rule); }
 
+
+/* players */
+.psearch { position: relative; flex: 1 1 220px; max-width: 320px; }
+.psearch input { width: 100%; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--rule); background: var(--sheet); font-size: 14.5px; }
+table.pl { width: 100%; border-collapse: collapse; font-size: 14.5px; margin: 6px 0 40px; }
+.pl th { text-align: right; font-weight: 560; color: var(--ink-3); font-size: 12.5px; padding: 8px 8px 6px; border-bottom: 1px solid var(--rule); white-space: nowrap; }
+.pl th:first-child, .pl td:first-child { text-align: left; }
+.pl th.sort { color: var(--ink); }
+.pl td { padding: 10px 8px; border-bottom: 1px solid var(--rule); text-align: right; }
+.pl td a { text-decoration: none; font-weight: 650; }
+.pl td a:hover { text-decoration: underline; }
+.pl td .tm { color: var(--ink-3); font-size: 12.5px; margin-left: 6px; font-weight: 500; }
+.pl tr:hover td { background: var(--sheet); }
+.who-h { padding: 22px 0 4px; }
+.who-h h1 { margin: 0; font-stretch: 125%; font-weight: 900; font-size: clamp(34px, 7vw, 58px); line-height: .95; letter-spacing: -0.03em; }
+.who-h .meta { color: var(--ink-2); font-size: 14px; margin-top: 8px; }
+.line4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 18px 0 6px; }
+.line4 div { background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--radius); padding: 10px 12px; }
+.line4 b { display: block; font-size: 26px; font-weight: 820; font-stretch: 115%; line-height: 1.1; }
+.line4 span { color: var(--ink-2); font-size: 13px; }
+.quarters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 10px 0 4px; }
+.qcol { text-align: center; }
+.qcol .bars { height: 120px; display: flex; align-items: flex-end; justify-content: center; gap: 6px; border-bottom: 1px solid var(--rule); }
+.qcol .bars i { width: 26px; border-radius: 4px 4px 0 0; display: block; }
+.qcol .bars i.mn { background: var(--rule); }
+.qcol .bars i.pt { background: var(--buy); }
+.qcol .q { font-weight: 760; margin-top: 6px; }
+.qcol .v { color: var(--ink-2); font-size: 13px; line-height: 1.4; }
+.qcol .rate { font-weight: 700; color: var(--ink); }
+.qcol .rate.hi { color: var(--buy); } .qcol .rate.lo { color: var(--sell); }
+.key2 { display: flex; gap: 16px; font-size: 12.5px; color: var(--ink-2); margin-top: 8px; flex-wrap: wrap; }
+.key2 i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 6px; }
+.hits { list-style: none; margin: 8px 0 0; padding: 0; }
+.hits li { display: grid; grid-template-columns: 64px 1fr 120px; gap: 12px; align-items: center; padding: 7px 4px; border-bottom: 1px solid var(--rule); font-size: 14px; }
+.hits .t { font-weight: 760; font-stretch: 110%; }
+.hits .track { height: 10px; border-radius: 5px; background: var(--rule); overflow: hidden; }
+.hits .track i { display: block; height: 100%; background: var(--focus); border-radius: 5px; }
+.hits .n { text-align: right; color: var(--ink-2); white-space: nowrap; }
+.hits .n b { color: var(--ink); }
+.res-w { color: var(--buy); font-weight: 650; } .res-l { color: var(--sell); font-weight: 650; }
+@media (max-width: 640px) {
+  .pl .hide-sm { display: none; }
+  .line4 b { font-size: 21px; }
+  .qcol .bars i { width: 18px; }
+  .hits li { grid-template-columns: 48px 1fr 104px; }
+}
+
 @media (max-width: 640px) {
   .prop { grid-template-columns: 1fr auto; padding: 12px 0; }
   .prop .pl { grid-column: 1; }
@@ -319,6 +366,7 @@ nav.views .out { margin-left: auto; color: var(--ink-3); }
   <nav class="views" aria-label="Views">
     <a href="#/live" data-view="live">Live</a>
     <a href="#/picks" data-view="picks">Picks <span class="n" id="picksN"></span></a>
+    <a href="#/players" data-view="players">Players</a>
     <a href="#/score" data-view="score">Scorecard</a>
     <a class="out" href="./">Insider Tape →</a>
   </nav>
@@ -405,7 +453,7 @@ function propRow(r) {
     ? `<span class="edge hot">★ Pick: ${r.flagged_side.toUpperCase()} ${pts(r.flagged_side === "yes" ? r.edge_yes : r.edge_no)}</span>`
     : best > 0 ? `<span class="edge ${side}">${side.toUpperCase()} edge ${pts(best)}</span>` : `<span class="edge">No edge</span>`;
   return `<li class="prop ${r.flagged_side ? "flag" : ""}">
-    <div class="pl"><div class="nm">${esc(r.player)}${court(r.oncourt)}</div><div class="ln">${r.line}+<small>${statLabel(r.stat)}</small></div></div>
+    <div class="pl"><div class="nm"><a href="#/p/${encodeURIComponent(pkey(r.player))}" style="text-decoration:none">${esc(r.player)}</a>${court(r.oncourt)}</div><div class="ln">${r.line}+<small>${statLabel(r.stat)}</small></div></div>
     <div class="sit">Has <b>${r.current}</b>, needs <b>${r.need}</b> more · ~${num(r.exp_min_left).toFixed(0)} of his min left
       <div>${r.season_avg != null ? `Season avg ${num(r.season_avg).toFixed(1)}` : "No season average"}${qf(r.qfactor)}${r.fouls >= 4 ? ` · <span class="neg">${r.fouls} fouls</span>` : ""}</div>
       <div class="prog"><i style="width:${pctDone}%"></i></div></div>
@@ -456,7 +504,7 @@ let pickFilter = store.get("props.pickFilter", "all");
 function pickRow(p) {
   const res = p.result == null ? `<div class="res p">Pending</div>` : p.won ? `<div class="res w">Won ${usd(p.pnl)}</div>` : `<div class="res l">Lost ${usd(p.pnl)}</div>`;
   return `<li class="prop pick">
-    <div class="pl"><div class="nm">${esc(p.player)}${court(p.oncourt)}</div><div class="ln"><span class="side ${p.side}">${p.side.toUpperCase()}</span>${p.line}+<small>${statLabel(p.stat)}</small></div></div>
+    <div class="pl"><div class="nm"><a href="#/p/${encodeURIComponent(pkey(p.player))}" style="text-decoration:none">${esc(p.player)}</a>${court(p.oncourt)}</div><div class="ln"><span class="side ${p.side}">${p.side.toUpperCase()}</span>${p.line}+<small>${statLabel(p.stat)}</small></div></div>
     <div class="sit">Had <b>${p.current}</b>, needed <b>${p.need}</b> with ${num(p.game_min_left).toFixed(0)} game min left (${periodLabel(p.period)})
       <div>${p.season_avg != null ? `Season avg ${num(p.season_avg).toFixed(1)} · ` : ""}margin ${p.margin}${qf(p.qfactor)} · ${when(p.ts)}</div></div>
     <div class="vs"><div class="nums"><span>Paid<b>${cents(p.ask)}</b></span><span class="mdl">Model<b>${pctp(p.model_prob)}</b></span></div>${res}</div>
@@ -554,16 +602,102 @@ async function renderScore() {
   } catch (e) { main.innerHTML = errorBox(e); }
 }
 
+
+// ---------- players ----------
+// same normalization as the scanner: accents off, lowercase, letters only, no Jr./II
+const pkey = (n) => String(n || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/-/g, " ")
+  .replace(/[^a-z ]/g, "").replace(/\b(jr|sr|ii|iii|iv)\b/g, "").split(/\s+/).filter(Boolean).join(" ");
+const f1 = (v) => v == null ? "—" : Number(v).toFixed(1);
+let playersCache = null, playerSort = store.get("props.psort", "ppg"), playerQ = "";
+const PCOLS = [["mpg", "MIN"], ["ppg", "PTS"], ["rpg", "REB"], ["apg", "AST"], ["tpg", "3PM"]];
+async function renderPlayers() {
+  const main = $("#main");
+  main.innerHTML = `<div class="controls"><div class="psearch"><input id="pq" type="search" placeholder="Find a player or team" aria-label="Find a player or team" value="${esc(playerQ)}" spellcheck="false"></div>
+    <span class="seg" role="group" aria-label="Sort by">${PCOLS.slice(1).map(([k, l]) => `<button data-s="${k}" aria-pressed="${playerSort === k}">${l}</button>`).join("")}</span></div>
+    <p class="blurb">Season numbers rebuilt from ESPN play-by-play of every game. Tap a player for when he plays and scores, how often he clears each line, splits, and his game log.</p>
+    <div id="plist">${skeleton(8)}</div>`;
+  main.querySelectorAll(".seg button").forEach((b) => b.onclick = () => { playerSort = b.dataset.s; store.set("props.psort", playerSort); renderPlayers(); });
+  const draw = () => {
+    const q = pkey(playerQ), qt = playerQ.trim().toUpperCase();
+    let rows = playersCache.filter((r) => r.gp >= 3);
+    if (q || qt) rows = rows.filter((r) => r.key.includes(q) || (qt && (r.team || "").toUpperCase() === qt));
+    rows = rows.sort((a, b) => (b[playerSort] ?? -1) - (a[playerSort] ?? -1)).slice(0, q || qt ? 80 : 60);
+    $("#plist").innerHTML = rows.length ? `<table class="pl"><thead><tr><th>Player</th><th class="hide-sm">GP</th>${PCOLS.map(([k, l]) => `<th class="${k === playerSort ? "sort" : ""} ${k === "mpg" ? "hide-sm" : ""}">${l}</th>`).join("")}</tr></thead><tbody>
+      ${rows.map((r) => `<tr><td><a href="#/p/${encodeURIComponent(r.key)}">${esc(r.name)}</a><span class="tm">${esc(r.team || "")}</span></td><td class="hide-sm">${r.gp}</td>${PCOLS.map(([k]) => `<td class="${k === "mpg" ? "hide-sm" : ""}">${f1(r[k])}</td>`).join("")}</tr>`).join("")}</tbody></table>`
+      : `<div class="empty"><h3>No players found</h3><p>${playersCache.length ? "Try another name or a team like BOS." : "Player pages fill in after the scanner's morning run."}</p></div>`;
+  };
+  try {
+    if (!playersCache) playersCache = await rest("props_players?select=key,name,team,gp,mpg,ppg,rpg,apg,tpg&limit=2000");
+    draw();
+    $("#pq").addEventListener("input", (e) => { playerQ = e.target.value; draw(); });
+  } catch (e) { $("#plist").innerHTML = errorBox(e); }
+}
+
+let hitStat = store.get("props.hitStat", "pts");
+const HIT_LABEL = { pts: "Points", reb: "Rebounds", ast: "Assists", tpm: "3s", pra: "Pts+Reb+Ast" };
+async function renderPlayer(key) {
+  const main = $("#main");
+  main.innerHTML = `<a class="back" href="#/players">← All players</a>${skeleton(5)}`;
+  try {
+    const [p] = await rest(`props_players?select=*&key=eq.${encodeURIComponent(key)}`);
+    if (!p) { main.innerHTML = `<a class="back" href="#/players">← All players</a><div class="empty"><h3>No history for this player yet</h3><p>Rookies and players with very few games show up once they've played more.</p></div>`; return; }
+    document.title = `${p.name} · Prop Tape`;
+    const q = p.quarters || {}, Q = [0, 1, 2, 3];
+    const rate = Q.map((i) => q.min?.[i] ? q.pts[i] / q.min[i] : null);
+    const all = q.min ? q.pts.reduce((a, b) => a + b, 0) / q.min.reduce((a, b) => a + b, 0) : null;
+    const maxMin = 12, maxPts = Math.max(...(q.pts || [1]), 1);
+    let h = `<a class="back" href="#/players">← All players</a>
+      <section class="who-h"><h1>${esc(p.name)}</h1><div class="meta">${esc(p.team || "")} · ${p.gp} games · ${f1(p.mpg)} min a game · updated ${ago(p.updated_at)}</div></section>
+      <div class="line4"><div><b>${f1(p.ppg)}</b><span>Points</span></div><div><b>${f1(p.rpg)}</b><span>Rebounds</span></div><div><b>${f1(p.apg)}</b><span>Assists</span></div><div><b>${f1(p.tpg)}</b><span>3s made</span></div></div>`;
+
+    if (q.min) {
+      const best = rate.indexOf(Math.max(...rate.filter((x) => x != null)));
+      h += `<h2 class="sec">When he plays and scores <span>Average per game, by quarter</span></h2>
+      <div class="quarters">${Q.map((i) => `<div class="qcol"><div class="bars">
+        <i class="mn" style="height:${Math.min(100, q.min[i] / maxMin * 100)}%" title="${f1(q.min[i])} minutes"></i>
+        <i class="pt" style="height:${q.pts[i] / maxPts * 100}%" title="${f1(q.pts[i])} points"></i></div>
+        <div class="q">Q${i + 1}</div><div class="v">${f1(q.min[i])} min · ${f1(q.pts[i])} pts</div>
+        <div class="v"><span class="rate ${rate[i] != null && all && rate[i] > all * 1.08 ? "hi" : rate[i] != null && all && rate[i] < all * 0.92 ? "lo" : ""}">${rate[i] != null ? rate[i].toFixed(2) : "—"}</span> pts/min</div></div>`).join("")}</div>
+      <div class="key2"><span><i style="background:var(--rule)"></i>Minutes (out of 12)</span><span><i style="background:var(--buy)"></i>Points</span></div>
+      <p class="blurb">${all ? `He averages ${all.toFixed(2)} points per minute overall. His fastest scoring is in Q${best + 1}. ` : ""}${p.q4?.close != null ? `In close games he plays ${f1(p.q4.close)} min of the 4th (${p.q4.n_close} games)` : ""}${p.q4?.blowout != null ? `; in blowouts, ${f1(p.q4.blowout)} (${p.q4.n_blowout} games)` : ""}${p.q4?.close != null ? "." : ""}</p>`;
+    }
+
+    const L = (p.lines || {})[hitStat] || {};
+    h += `<h2 class="sec">How often he clears each line <span>${p.gp} games</span></h2>
+      <div class="controls" style="padding-top:4px"><span class="seg" role="group" aria-label="Stat">${Object.entries(HIT_LABEL).map(([k, l]) => `<button data-h="${k}" aria-pressed="${hitStat === k}">${l}</button>`).join("")}</span></div>
+      <ul class="hits">${Object.entries(L).map(([t, n]) => `<li><span class="t">${t}+</span><span class="track"><i style="width:${n / p.gp * 100}%"></i></span><span class="n"><b>${Math.round(n / p.gp * 100)}%</b> · ${n}/${p.gp}</span></li>`).join("")}</ul>
+      ${hitStat === "pts" && p.pts_sd != null ? `<p class="blurb">Consistency: his scoring usually lands within about ±${Math.round(p.pts_sd)} of his ${f1(p.ppg)} average. ${p.pts_sd / Math.max(p.ppg, 1) > 0.4 ? "That's swingy for his scoring level." : p.pts_sd / Math.max(p.ppg, 1) < 0.25 ? "That's steady for his scoring level." : ""}</p>` : ""}`;
+
+    const S = p.splits || {};
+    const SPL = [["home", "Home"], ["away", "Away"], ["b2b", "2nd night of back-to-back"], ["rest1", "1 day rest"], ["rest2", "2+ days rest"], ["wins", "Team won"], ["losses", "Team lost"]];
+    h += `<h2 class="sec">Splits</h2><table class="hist"><thead><tr><th>Situation</th><th class="r">GP</th><th class="r hide-sm">MIN</th><th class="r">PTS</th><th class="r">REB</th><th class="r">AST</th><th class="r hide-sm">3PM</th></tr></thead><tbody>
+      ${SPL.filter(([k]) => S[k]).map(([k, l]) => `<tr><td>${l}</td><td class="r">${S[k].gp}</td><td class="r hide-sm">${f1(S[k].min)}</td><td class="r">${f1(S[k].pts)}</td><td class="r">${f1(S[k].reb)}</td><td class="r">${f1(S[k].ast)}</td><td class="r hide-sm">${f1(S[k].tpm)}</td></tr>`).join("")}</tbody></table>`;
+
+    h += `<h2 class="sec">Last ${(p.log || []).length} games</h2><table class="hist"><thead><tr><th>Date</th><th>Opp</th><th class="r hide-sm">Result</th><th class="r">MIN</th><th class="r">PTS</th><th class="r">REB</th><th class="r">AST</th><th class="r hide-sm">3PM</th></tr></thead><tbody>
+      ${(p.log || []).map((g) => `<tr><td>${new Date(g.d + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" })}${g.rest === 0 ? ` <span class="sub">B2B</span>` : ""}</td><td>${g.home === false ? "@" : "vs"} ${esc(g.opp || "")}</td>
+        <td class="r hide-sm">${g.won == null ? "" : g.won ? `<span class="res-w">W</span>` : `<span class="res-l">L</span>`}</td><td class="r">${Math.round(g.min)}</td><td class="r"><b>${g.pts}</b></td><td class="r">${g.reb}</td><td class="r">${g.ast}</td><td class="r hide-sm">${g.tpm}</td></tr>`).join("")}</tbody></table>`;
+    main.innerHTML = h;
+    main.querySelectorAll("[data-h]").forEach((b) => b.onclick = () => { hitStat = b.dataset.h; store.set("props.hitStat", hitStat); renderPlayer(key); });
+  } catch (e) { main.innerHTML = errorBox(e); }
+}
+
 // ---------- router ----------
 let timer;
 function route() {
   clearInterval(timer);
-  const view = location.hash.replace(/^#\/?/, "").split("/")[0] || store.get("props.last", "live");
+  const [view, arg] = location.hash.replace(/^#\/?/, "").split("/");
+  document.title = "Prop Tape";
+  if (view === "p" && arg) {
+    document.querySelectorAll("nav.views a[data-view]").forEach((a) => a.dataset.view === "players" ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
+    window.scrollTo(0, 0);
+    return renderPlayer(decodeURIComponent(arg));
+  }
+  if (!view) { location.hash = `#/${store.get("props.last", "live")}`; return; }
   document.querySelectorAll("nav.views a[data-view]").forEach((a) => a.dataset.view === view ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
   window.scrollTo(0, 0);
-  if (!["live", "picks", "score"].includes(view)) { location.hash = "#/live"; return; }
+  if (!["live", "picks", "players", "score"].includes(view)) { location.hash = "#/live"; return; }
   store.set("props.last", view);
-  ({ live: renderLive, picks: renderPicks, score: renderScore })[view]();
+  ({ live: renderLive, picks: renderPicks, players: renderPlayers, score: renderScore })[view]();
   if (view === "live") timer = setInterval(() => { if (!document.hidden) { renderLive(true); renderPulse(); } }, 15000);
 }
 window.addEventListener("hashchange", route);
