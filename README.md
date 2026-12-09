@@ -67,7 +67,7 @@ Edge function `bot`, tables `bot_*`. Paper money only; no broker is connected.
 
 - **Typo trades**: `insider_trades.suspect` flags filings with obvious data-entry errors: a price 20x away from the same stock's other trades within ±3 days (so stock splits don't trip it), a trade date over 2 years before filing, or a single trade over $2B. Job `terminal-flag-suspect` runs every 6 minutes. The feed, views and bot all ignore suspect rows.
 - **Cluster size**: clusters now update their insider count and dollar total as more insiders join within 30 days.
-- **Buying streaks** (`kind = 'streak'`): one officer/director buying on 5+ different days within 30 days, $100K+ total, excluding pre-planned 10b5-1 purchases. Tracked on the scorecard only; the portfolio doesn't trade them yet.
+- **Buying streaks** (`kind = 'streak'`): one officer/director buying on 5+ different days within 30 days, $100K+ total, excluding pre-planned 10b5-1 purchases. The portfolio trades streaks worth $250K+ (added Dec 8).
 - **Scorecard** (`bot_scorecard`) shows medians and splits each signal type by buy size, number of insiders, and share price.
 
 ## Lessons from the first trades (Dec 7)
