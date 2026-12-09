@@ -285,6 +285,9 @@ nav.views .out { margin-left: auto; color: var(--ink-3); }
 
 .pick .res { font-weight: 760; font-size: 18px; font-stretch: 110%; }
 .pick .res.w { color: var(--buy); } .pick .res.l { color: var(--sell); } .pick .res.p { color: var(--ink-3); font-weight: 600; font-size: 15px; }
+.court { display: inline-block; font-size: 11.5px; font-weight: 650; padding: 1px 7px; border-radius: 999px; margin-left: 6px; vertical-align: 2px; }
+.court.on { background: var(--buy-wash); color: var(--buy); }
+.court.off { background: var(--rule); color: var(--ink-2); }
 .side { display: inline-block; font-size: 11.5px; font-weight: 750; padding: 1px 7px; border-radius: 5px; margin-right: 6px; vertical-align: 2px; letter-spacing: .03em; }
 .side.yes { background: var(--buy-wash); color: var(--buy); }
 .side.no { background: var(--sell-wash); color: var(--sell); }
@@ -366,6 +369,8 @@ function ago(ts) {
 const when = (ts) => new Date(ts).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 const skeleton = (n = 6) => Array.from({ length: n }, () => `<div class="skel"></div>`).join("");
 const errorBox = (e) => `<div class="err">${esc(e.message || e)}</div>`;
+const court = (v) => v == null ? "" : `<span class="court ${v ? "on" : "off"}">${v ? "On court" : "Bench"}</span>`;
+const qf = (v) => v == null || Math.abs(v - 1) < 0.04 ? "" : ` · ${v > 1 ? "usually better" : "usually worse"} in the quarters left (${v > 1 ? "+" : "−"}${Math.abs(Math.round((v - 1) * 100))}%)`;
 const periodLabel = (p) => p == null ? "" : p <= 4 ? `Q${p}` : p === 5 ? "OT" : `${p - 4}OT`;
 
 // ---------- scanner heartbeat ----------
@@ -400,9 +405,9 @@ function propRow(r) {
     ? `<span class="edge hot">★ Pick: ${r.flagged_side.toUpperCase()} ${pts(r.flagged_side === "yes" ? r.edge_yes : r.edge_no)}</span>`
     : best > 0 ? `<span class="edge ${side}">${side.toUpperCase()} edge ${pts(best)}</span>` : `<span class="edge">No edge</span>`;
   return `<li class="prop ${r.flagged_side ? "flag" : ""}">
-    <div class="pl"><div class="nm">${esc(r.player)}</div><div class="ln">${r.line}+<small>${statLabel(r.stat)}</small></div></div>
+    <div class="pl"><div class="nm">${esc(r.player)}${court(r.oncourt)}</div><div class="ln">${r.line}+<small>${statLabel(r.stat)}</small></div></div>
     <div class="sit">Has <b>${r.current}</b>, needs <b>${r.need}</b> more · ~${num(r.exp_min_left).toFixed(0)} of his min left
-      <div>${r.season_avg != null ? `Season avg ${num(r.season_avg).toFixed(1)}` : "No season average"}${r.fouls >= 4 ? ` · <span class="neg">${r.fouls} fouls</span>` : ""}</div>
+      <div>${r.season_avg != null ? `Season avg ${num(r.season_avg).toFixed(1)}` : "No season average"}${qf(r.qfactor)}${r.fouls >= 4 ? ` · <span class="neg">${r.fouls} fouls</span>` : ""}</div>
       <div class="prog"><i style="width:${pctDone}%"></i></div></div>
     <div class="vs"><div class="nums"><span>Kalshi<b>${cents(r.yes_ask)}</b></span><span class="mdl">Model<b>${pctp(r.model_prob)}</b></span></div>
       ${gauge(num(r.yes_ask), num(r.model_prob))}${edgeTag}</div>
@@ -451,9 +456,9 @@ let pickFilter = store.get("props.pickFilter", "all");
 function pickRow(p) {
   const res = p.result == null ? `<div class="res p">Pending</div>` : p.won ? `<div class="res w">Won ${usd(p.pnl)}</div>` : `<div class="res l">Lost ${usd(p.pnl)}</div>`;
   return `<li class="prop pick">
-    <div class="pl"><div class="nm">${esc(p.player)}</div><div class="ln"><span class="side ${p.side}">${p.side.toUpperCase()}</span>${p.line}+<small>${statLabel(p.stat)}</small></div></div>
+    <div class="pl"><div class="nm">${esc(p.player)}${court(p.oncourt)}</div><div class="ln"><span class="side ${p.side}">${p.side.toUpperCase()}</span>${p.line}+<small>${statLabel(p.stat)}</small></div></div>
     <div class="sit">Had <b>${p.current}</b>, needed <b>${p.need}</b> with ${num(p.game_min_left).toFixed(0)} game min left (${periodLabel(p.period)})
-      <div>${p.season_avg != null ? `Season avg ${num(p.season_avg).toFixed(1)} · ` : ""}margin ${p.margin} · ${when(p.ts)}</div></div>
+      <div>${p.season_avg != null ? `Season avg ${num(p.season_avg).toFixed(1)} · ` : ""}margin ${p.margin}${qf(p.qfactor)} · ${when(p.ts)}</div></div>
     <div class="vs"><div class="nums"><span>Paid<b>${cents(p.ask)}</b></span><span class="mdl">Model<b>${pctp(p.model_prob)}</b></span></div>${res}</div>
   </li>`;
 }
@@ -526,6 +531,9 @@ async function renderScore() {
       ${splitTable("By price", settled, (r) => r.ask >= 0.7 ? "70¢+" : r.ask >= 0.4 ? "40–70¢" : "Under 40¢", ["Under 40¢", "40–70¢", "70¢+"])}
       ${splitTable("By time left", settled, (r) => r.game_min_left <= 6 ? "Last 6 min" : r.game_min_left <= 18 ? "6–18 min left" : "18+ min left", ["Last 6 min", "6–18 min left", "18+ min left"])}
       ${splitTable("By stat", settled, (r) => statLabel(r.stat))}
+      ${splitTable("By quarter", settled, (r) => r.period == null ? null : r.period <= 4 ? `Q${r.period}` : "OT", ["Q1", "Q2", "Q3", "Q4", "OT"])}
+      ${splitTable("By on-court status", settled, (r) => r.oncourt == null ? "Unknown" : r.oncourt ? "On court" : "On the bench", ["On court", "On the bench", "Unknown"])}
+      ${splitTable("By quarter adjustment", settled, (r) => r.qfactor == null ? "No play-by-play history" : r.qfactor >= 1.05 ? "Model boosted him" : r.qfactor <= 0.95 ? "Model marked him down" : "About normal", ["Model boosted him", "About normal", "Model marked him down", "No play-by-play history"])}
       ${splitTable("By season data", settled, (r) => r.season_avg != null ? "Had season average" : "No season average", ["Had season average", "No season average"])}
       </tbody></table>`;
     }
