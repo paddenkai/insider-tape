@@ -460,7 +460,7 @@ function propRow(r) {
   const side = (num(r.edge_yes) ?? -1) >= (num(r.edge_no) ?? -1) ? "yes" : "no";
   const pctDone = r.line ? Math.min(100, (r.current / r.line) * 100) : 0;
   const edgeTag = r.flagged_side
-    ? `<span class="edge hot">★ Pick: ${r.flagged_side.toUpperCase()} ${pts(r.flagged_side === "yes" ? r.edge_yes : r.edge_no)}</span>`
+    ? `<span class="edge hot">★ ${num(r.stake) > 0 ? `$${Math.round(r.stake)} on ` : ""}${r.flagged_side.toUpperCase()} ${pts(r.flagged_side === "yes" ? r.edge_yes : r.edge_no)}</span>`
     : best > 0 ? `<span class="edge ${side}">${side.toUpperCase()} edge ${pts(best)}</span>` : `<span class="edge">No edge</span>`;
   return `<li class="prop ${r.flagged_side ? "flag" : ""}">
     <div class="pl"><div class="nm"><a href="#/p/${encodeURIComponent(pkey(r.player))}" style="text-decoration:none">${esc(r.player)}</a>${court(r.oncourt)}</div><div class="ln">${r.line}+<small>${statLabel(r.stat)}</small></div></div>
@@ -512,7 +512,10 @@ async function renderLive(quiet) {
 // ---------- picks ----------
 let pickFilter = store.get("props.pickFilter", "all");
 function pickRow(p) {
-  const res = p.result == null ? `<div class="res p">Pending</div>` : p.won ? `<div class="res w">Won ${usd(p.pnl)}</div>` : `<div class="res l">Lost ${usd(p.pnl)}</div>`;
+  const bet = num(p.stake) > 0 ? `$${Math.round(p.stake)}` : null;
+  const shown = bet ? p.pnl : p.pnl_flat;
+  const res = p.result == null ? `<div class="res p">${bet ? `Bet ${bet} · pending` : "No bet (over limit) · pending"}</div>`
+    : `<div class="res ${p.won ? "w" : "l"}">${p.won ? "Won" : "Lost"} ${usd(shown)}</div><div class="sub">${bet ? `on ${bet}` : "at flat $15 (no bet, over limit)"}</div>`;
   return `<li class="prop pick">
     <div class="pl"><div class="nm"><a href="#/p/${encodeURIComponent(pkey(p.player))}" style="text-decoration:none">${esc(p.player)}</a>${court(p.oncourt)}</div><div class="ln"><span class="side ${p.side}">${p.side.toUpperCase()}</span>${p.line}+<small>${statLabel(p.stat)}</small></div></div>
     <div class="sit">Had <b>${p.current}</b>, needed <b>${p.need}</b> with ${num(p.game_min_left).toFixed(0)} game min left (${periodLabel(p.period)})
@@ -524,7 +527,7 @@ async function renderPicks() {
   const main = $("#main");
   main.innerHTML = `<div class="controls"><span class="seg" role="group" aria-label="Which picks">
     <button data-f="all" aria-pressed="${pickFilter === "all"}">All</button><button data-f="pending" aria-pressed="${pickFilter === "pending"}">Pending</button><button data-f="settled" aria-pressed="${pickFilter === "settled"}">Settled</button></span></div>
-    <p class="blurb">Every prop the model flagged: its chance beat Kalshi's price by 8+ points after fees, with real size on offer and fresh data. Results show what a $${STAKE} bet would have done.</p>
+    <p class="blurb">Every prop the model flagged: its chance beat Kalshi's price by 8+ points after fees, with real size on offer and fresh data. Each gets a paper bet sized by how much the model likes it: up to $50, less on small edges and expensive favorites, with limits per player and per game.</p>
     <ul class="tape" id="tape">${skeleton()}</ul>`;
   main.querySelectorAll(".seg button").forEach((b) => b.onclick = () => { pickFilter = b.dataset.f; store.set("props.pickFilter", pickFilter); renderPicks(); });
   try {
@@ -537,6 +540,7 @@ async function renderPicks() {
 
 // ---------- scorecard ----------
 function pnlChart(rows) {
+  rows = rows.filter((r) => num(r.stake) > 0);
   if (rows.length < 2) return "";
   const W = 600, H = 140, pad = 6;
   let c = 0; const vals = [0, ...rows.map((r) => (c += num(r.pnl)))];
@@ -547,15 +551,15 @@ function pnlChart(rows) {
   return `<div class="chart"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Cumulative paper profit by pick">
     <line x1="0" x2="${W}" y1="${y(0)}" y2="${y(0)}" stroke="var(--rule)" stroke-width="1"/>
     <path d="${d}" fill="none" stroke="${c >= 0 ? "var(--buy)" : "var(--sell)"}" stroke-width="2.5" vector-effect="non-scaling-stroke"/></svg>
-    <div class="key"><span><i style="background:${c >= 0 ? "var(--buy)" : "var(--sell)"}"></i>Paper profit after each settled pick (${usd(c)})</span></div></div>`;
+    <div class="key"><span><i style="background:${c >= 0 ? "var(--buy)" : "var(--sell)"}"></i>Sized paper profit after each settled bet (${usd(c)})</span></div></div>`;
 }
-function splitTable(title, rows, keyFn, order) {
+function splitTable(title, rows, keyFn, order, field = "pnl_flat") {
   const groups = {};
   rows.forEach((r) => { const k = keyFn(r); if (k) (groups[k] ||= []).push(r); });
   const keys = Object.keys(groups).sort((a, b) => (order?.indexOf(a) ?? 0) - (order?.indexOf(b) ?? 0));
   if (!keys.length) return "";
   return `<tr class="g"><td colspan="5">${title}</td></tr>` + keys.map((k) => {
-    const g = groups[k], n = g.length, w = g.filter((r) => r.won).length, pnl = g.reduce((a, r) => a + num(r.pnl), 0);
+    const g = groups[k], n = g.length, w = g.filter((r) => r.won).length, pnl = g.reduce((a, r) => a + num(r[field]), 0);
     const avgAsk = g.reduce((a, r) => a + num(r.ask), 0) / n;
     return `<tr class="b"><td class="k">${esc(k)}</td><td class="r">${n}</td><td class="r">${Math.round(w / n * 100)}%</td><td class="r hide-sm">${Math.round(avgAsk * 100)}¢</td><td class="r ${pcls(pnl)}">${usd(pnl)}</td></tr>`;
   }).join("");
@@ -570,20 +574,25 @@ async function renderScore() {
       rest("props_calibration?select=*&order=lo.asc"),
     ]);
     const n = settled.length, wins = settled.filter((r) => r.won).length;
-    const pnl = settled.reduce((a, r) => a + num(r.pnl), 0);
+    const bets = settled.filter((r) => num(r.stake) > 0);
+    const pnl = bets.reduce((a, r) => a + num(r.pnl), 0);
+    const risked = bets.reduce((a, r) => a + num(r.stake), 0);
+    const flat = settled.reduce((a, r) => a + num(r.pnl_flat), 0);
     const avgAsk = n ? settled.reduce((a, r) => a + num(r.ask), 0) / n : null;
     const avgModel = n ? settled.reduce((a, r) => a + num(r.model_prob), 0) / n : null;
     let h = `<section class="acct">
       <div><div class="big ${pcls(pnl)}">${n ? usd(pnl) : "$0.00"}<span class="paper">Paper money</span></div>
-        <div class="sub">${n ? `${pnl >= 0 ? "+" : "−"}${Math.abs(pnl / (STAKE * n) * 100).toFixed(1)}% return on $${STAKE} per pick · ` : ""}${n} settled, ${pending.length} pending</div></div>
+        <div class="sub">${risked ? `${pnl >= 0 ? "+" : "−"}${Math.abs(pnl / risked * 100).toFixed(1)}% return on $${Math.round(risked).toLocaleString()} bet · ` : ""}${n} settled, ${pending.length} pending</div></div>
       <div class="facts"><div><b>${n ? Math.round(wins / n * 100) + "%" : "—"}</b>Hit rate</div><div><b>${avgAsk != null ? Math.round(avgAsk * 100) + "¢" : "—"}</b>Avg price</div><div><b>${avgModel != null ? Math.round(avgModel * 100) + "%" : "—"}</b>Model said</div></div>
     </section>
     <p class="rules">The test: do flagged picks hit more often than the price paid? If picks bought at an average ${avgAsk != null ? Math.round(avgAsk * 100) : 60}¢ hit about ${avgAsk != null ? Math.round(avgAsk * 100) : 60}% of the time, the market was right and there's no edge. ${n < 100 ? `<b>Only ${n} settled so far — wait for 100+ before trusting any of this.</b>` : ""}</p>
+    ${n ? `<p class="rules">Same picks at a flat $${STAKE} each: <b class="${pcls(flat)}">${usd(flat)}</b> (${flat ? `${flat >= 0 ? "+" : "−"}${Math.abs(flat / (STAKE * n) * 100).toFixed(1)}%` : "0%"} return). ${risked && n >= 20 ? (pnl / risked > flat / (STAKE * n) ? "Sizing is helping: bigger bets have been the better ones." : "Sizing isn't helping yet: the model's favorite picks haven't beaten its average ones.") : ""}</p>` : ""}
     ${pnlChart(settled)}`;
 
     if (n) {
-      h += `<h2 class="sec">Where the profit comes from <span>Hit rate vs price paid</span></h2>
+      h += `<h2 class="sec">Where the profit comes from <span>Profit at flat $${STAKE} unless noted</span></h2>
       <table class="hist score"><thead><tr><th>Group</th><th class="r">Picks</th><th class="r">Hit</th><th class="r hide-sm">Paid</th><th class="r">Profit</th></tr></thead><tbody>
+      ${splitTable("By bet size (sized profit)", settled, (r) => num(r.stake) <= 0 ? "No bet (over limit)" : r.stake >= 35 ? "$35–50" : r.stake >= 15 ? "$15–35" : "Under $15", ["Under $15", "$15–35", "$35–50", "No bet (over limit)"], "pnl")}
       ${splitTable("By side", settled, (r) => r.side === "yes" ? "Bet it hits (YES)" : "Bet it misses (NO)")}
       ${splitTable("By edge at the time", settled, (r) => r.edge >= 0.25 ? "25+ points" : r.edge >= 0.15 ? "15–25 points" : "8–15 points", ["8–15 points", "15–25 points", "25+ points"])}
       ${splitTable("By price", settled, (r) => r.ask >= 0.7 ? "70¢+" : r.ask >= 0.4 ? "40–70¢" : "Under 40¢", ["Under 40¢", "40–70¢", "70¢+"])}
