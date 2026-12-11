@@ -438,7 +438,11 @@ const STAT = { points: "pts", rebounds: "reb", assists: "ast", three_points_made
   passing_yards: "pass yds", rushing_yards: "rush yds", receiving_yards: "rec yds", rushing_receiving_yards: "rush+rec yds",
   receptions: "rec", passing_completions: "comp", passing_attempts: "pass att", rushing_attempts: "carries",
   passing_touchdowns: "pass TD", touchdowns: "TD" };
-const isNFL = (r) => r.adj && r.adj.sport === "nfl";
+const isNFL = (r) => (r.adj && r.adj.sport === "nfl") || /^KXNFL/.test(r.series || r.event_ticker || r.ticker || "");
+// same normalization as nfl.py's norm_name (dots and dashes become spaces)
+const nkey = (n) => String(n || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[-.]/g, " ")
+  .replace(/[^a-z ]/g, "").replace(/\b(jr|sr|ii|iii|iv|v)\b/g, "").split(/\s+/).filter(Boolean).join(" ");
+const plink = (r, name) => `<a href="#/${isNFL(r) ? "n" : "p"}/${encodeURIComponent(isNFL(r) ? nkey(name) : pkey(name))}" style="text-decoration:none">${esc(name)}</a>`;
 const NFL_UNIT = { passing_yards: "completions", passing_completions: "completions", passing_attempts: "attempts",
   rushing_yards: "carries", rushing_attempts: "carries", receiving_yards: "catches", receptions: "catches",
   rushing_receiving_yards: "touches", passing_touchdowns: "TD passes", touchdowns: "TDs" };
@@ -453,6 +457,8 @@ function nflNotes(a, avg) {
   if (a.mkt != null) n.push(`Kalshi pregame expected ${Number(a.mkt).toFixed(1)}${avg != null ? ` (his avg ${Number(avg).toFixed(1)})` : ""}`);
   if (a.script != null && Math.abs(a.script - 1) >= 0.04) n.push(a.script > 1 ? `game script: more volume (+${Math.round((a.script - 1) * 100)}%)` : `game script: less volume (−${Math.round((1 - a.script) * 100)}%)`);
   if (a.blowout) n.push("blowout: starters may sit");
+  if (a.opp && a.oppf != null && Math.abs(a.oppf - 1) >= 0.02) n.push(`vs ${a.opp} defense: ${a.oppf > 1 ? "gives up more" : "gives up less"} (${a.oppf > 1 ? "+" : "−"}${Math.abs(Math.round((a.oppf - 1) * 100))}%)`);
+  if (a.out && a.out.length) n.push(`${a.out.join(", ")} out${a.outf > 1.005 ? ` → more work for him (+${Math.round((a.outf - 1) * 100)}%)` : ""}`);
   return n.length ? `<div class="adjn">${n.map(esc).join(" · ")}</div>` : "";
 }
 const statLabel = (s) => STAT[s] || s;
@@ -515,7 +521,7 @@ function propRow(r) {
         : `<span class="edge">Tracked ${r.flagged_side.toUpperCase()} ${pts(r.flagged_side === "yes" ? r.edge_yes : r.edge_no)} · $0</span>`)
     : best > 0 ? `<span class="edge ${side}">${side.toUpperCase()} edge ${pts(best)}</span>` : `<span class="edge">No edge</span>`;
   return `<li class="prop ${r.flagged_side ? "flag" : ""}">
-    <div class="pl"><div class="nm">${isNFL(r) ? esc(r.player) : `<a href="#/p/${encodeURIComponent(pkey(r.player))}" style="text-decoration:none">${esc(r.player)}</a>`}${court(r.oncourt)}</div><div class="ln">${r.line}+<small>${statLabel(r.stat)}</small></div></div>
+    <div class="pl"><div class="nm">${plink(r, r.player)}${court(r.oncourt)}</div><div class="ln">${r.line}+<small>${statLabel(r.stat)}</small></div></div>
     ${isNFL(r) ? `<div class="sit">Has <b>${r.current}</b>, needs <b>${r.need}</b> more · ${nflSit(r)}
       <div>${r.season_avg != null ? `His average ${num(r.season_avg).toFixed(1)}` : ""}</div>${nflNotes(r.adj, r.season_avg)}` :
     `<div class="sit">Has <b>${r.current}</b>, needs <b>${r.need}</b> more · ~${num(r.exp_min_left).toFixed(0)} of his min left
@@ -579,7 +585,7 @@ function pickRow(p) {
       ? `<div class="res ${p.won ? "w" : "l"}">${p.won ? "Won" : "Lost"} ${usd(p.pnl)}</div>`
       : `<div class="res ${p.won ? "w" : "l"}" style="font-size:15px">${p.won ? "Would've won" : "Would've lost"}</div><div class="sub">${usd(p.pnl_flat)} at $15</div>`;
   return `<li class="prop pick ${isBet ? "" : "tracked"}">
-    <div class="pl"><div class="nm">${isNFL(p) ? esc(p.player) : `<a href="#/p/${encodeURIComponent(pkey(p.player))}" style="text-decoration:none">${esc(p.player)}</a>`}${court(p.oncourt)}</div><div class="ln"><span class="side ${p.side}">${p.side.toUpperCase()}</span>${p.line}+<small>${statLabel(p.stat)}</small></div><div>${tag}</div></div>
+    <div class="pl"><div class="nm">${plink(p, p.player)}${court(p.oncourt)}</div><div class="ln"><span class="side ${p.side}">${p.side.toUpperCase()}</span>${p.line}+<small>${statLabel(p.stat)}</small></div><div>${tag}</div></div>
     <div class="sit">Had <b>${p.current}</b>, needed <b>${p.need}</b> with ${num(p.game_min_left).toFixed(0)} game min left (${periodLabel(p.period)})
       <div>${p.season_avg != null ? `Season avg ${num(p.season_avg).toFixed(1)} · ` : ""}margin ${p.margin}${qf(p.qfactor)} · ${when(p.ts)}</div>${isNFL(p) ? nflNotes(p.adj, p.season_avg) : adjNotes(p.adj, p.season_avg)}</div>
     <div class="vs"><div class="nums"><span>Price<b>${cents(p.ask)}</b></span><span class="mdl">Model<b>${pctp(p.model_prob)}</b></span></div>${res}</div>
@@ -709,14 +715,19 @@ const pkey = (n) => String(n || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").to
   .replace(/[^a-z ]/g, "").replace(/\b(jr|sr|ii|iii|iv)\b/g, "").split(/\s+/).filter(Boolean).join(" ");
 const f1 = (v) => v == null ? "—" : Number(v).toFixed(1);
 let playersCache = null, playerSort = store.get("props.psort", "ppg"), playerQ = "";
+let playerLeague = store.get("props.league", "nba");
+const leagueSeg = () => `<span class="seg" role="group" aria-label="League">${[["nba", "NBA"], ["nfl", "NFL"]].map(([k, l]) => `<button data-lg="${k}" aria-pressed="${playerLeague === k}">${l}</button>`).join("")}</span>`;
+const wireLeague = (main) => main.querySelectorAll("[data-lg]").forEach((b) => b.onclick = () => { playerLeague = b.dataset.lg; store.set("props.league", playerLeague); renderPlayers(); });
 const PCOLS = [["mpg", "MIN"], ["ppg", "PTS"], ["rpg", "REB"], ["apg", "AST"], ["tpg", "3PM"]];
 async function renderPlayers() {
+  if (playerLeague === "nfl") return renderNflPlayers();
   const main = $("#main");
-  main.innerHTML = `<div class="controls"><div class="psearch"><input id="pq" type="search" placeholder="Find a player or team" aria-label="Find a player or team" value="${esc(playerQ)}" spellcheck="false"></div>
+  main.innerHTML = `<div class="controls">${leagueSeg()}<div class="psearch"><input id="pq" type="search" placeholder="Find a player or team" aria-label="Find a player or team" value="${esc(playerQ)}" spellcheck="false"></div>
     <span class="seg" role="group" aria-label="Sort by">${PCOLS.slice(1).map(([k, l]) => `<button data-s="${k}" aria-pressed="${playerSort === k}">${l}</button>`).join("")}</span></div>
     <p class="blurb">Season numbers rebuilt from ESPN play-by-play of every game. Tap a player for when he plays and scores, how often he clears each line, splits, and his game log.</p>
     <div id="plist">${skeleton(8)}</div>`;
-  main.querySelectorAll(".seg button").forEach((b) => b.onclick = () => { playerSort = b.dataset.s; store.set("props.psort", playerSort); renderPlayers(); });
+  main.querySelectorAll("[data-s]").forEach((b) => b.onclick = () => { playerSort = b.dataset.s; store.set("props.psort", playerSort); renderPlayers(); });
+  wireLeague(main);
   const draw = () => {
     const q = pkey(playerQ), qt = playerQ.trim().toUpperCase();
     let rows = playersCache.filter((r) => r.gp >= 3);
@@ -782,6 +793,102 @@ async function renderPlayer(key) {
 }
 
 
+// ---------- NFL players ----------
+const NROLE = {
+  QB: { label: "QBs", sort: "pyds", cols: [["comp", "CMP"], ["patt", "ATT"], ["pyds", "PASS YDS"], ["ptd", "PASS TD"], ["ryds", "RUSH YDS"]] },
+  RB: { label: "RBs", sort: "ryds", cols: [["ratt", "CAR"], ["ryds", "RUSH YDS"], ["rec", "REC"], ["recyds", "REC YDS"], ["td", "TD"]] },
+  REC: { label: "WR / TE", sort: "recyds", cols: [["tgt", "TGT"], ["rec", "REC"], ["recyds", "REC YDS"], ["td", "TD"]] },
+};
+const NSTAT = { pyds: "Pass yds", comp: "Completions", ptd: "Pass TDs", ryds: "Rush yds", ratt: "Carries", recyds: "Rec yds", rec: "Catches", td: "TDs", rryds: "Rush+rec yds", tgt: "Targets", patt: "Attempts" };
+let nflCache = null, nflDef = null, nflRole = store.get("props.nrole", "QB");
+const pct = (f) => f == null ? "" : `${f >= 1 ? "+" : "−"}${Math.abs(Math.round((f - 1) * 100))}%`;
+async function renderNflPlayers() {
+  const main = $("#main");
+  main.innerHTML = `<div class="controls">${leagueSeg()}<div class="psearch"><input id="pq" type="search" placeholder="Find a player or team" aria-label="Find a player or team" value="${esc(playerQ)}" spellcheck="false"></div>
+    <span class="seg" role="group" aria-label="Position">${Object.entries(NROLE).map(([k, r]) => `<button data-r="${k}" aria-pressed="${nflRole === k}">${r.label}</button>`).join("")}</span></div>
+    <p class="blurb">Per-game numbers from ESPN box scores of every game this season. Tap a player for how often he clears each line, splits, and his game log.</p>
+    <div id="plist">${skeleton(8)}</div><div id="dlist"></div>`;
+  wireLeague(main);
+  main.querySelectorAll("[data-r]").forEach((b) => b.onclick = () => { nflRole = b.dataset.r; store.set("props.nrole", nflRole); renderNflPlayers(); });
+  const R = NROLE[nflRole];
+  const draw = () => {
+    const q = nkey(playerQ), qt = playerQ.trim().toUpperCase();
+    let rows = nflCache.filter((r) => r.gp >= 3 && r.role === nflRole);
+    if (q || qt) rows = nflCache.filter((r) => r.gp >= 1 && (r.key.includes(q) || (qt && (r.team || "").toUpperCase() === qt)));
+    rows = rows.sort((a, b) => (b.avg?.[R.sort] ?? -1) - (a.avg?.[R.sort] ?? -1)).slice(0, q || qt ? 80 : 60);
+    $("#plist").innerHTML = rows.length ? `<table class="pl"><thead><tr><th>Player</th><th class="hide-sm">GP</th>${R.cols.map(([k, l], i) => `<th class="${k === R.sort ? "sort" : ""} ${i === 0 || i === 4 ? "hide-sm" : ""}">${l}</th>`).join("")}</tr></thead><tbody>
+      ${rows.map((r) => `<tr><td><a href="#/n/${encodeURIComponent(r.key)}">${esc(r.name)}</a><span class="tm">${esc(r.team || "")}${r.pos ? ` ${esc(r.pos)}` : ""}</span></td><td class="hide-sm">${r.gp}</td>${R.cols.map(([k], i) => `<td class="${i === 0 || i === 4 ? "hide-sm" : ""}">${f1(r.avg?.[k])}</td>`).join("")}</tr>`).join("")}</tbody></table>`
+      : `<div class="empty"><h3>No players found</h3><p>${nflCache.length ? "Try another name or a team like KC." : "NFL player pages fill in after the scanner's morning run."}</p></div>`;
+  };
+  try {
+    if (!nflCache) [nflCache, nflDef] = await Promise.all([
+      rest("props_nfl_players?select=key,name,team,pos,role,gp,avg&limit=3000"),
+      rest("props_nfl_defense?select=team,row&order=team").catch(() => []),
+    ]);
+    draw();
+    $("#pq").addEventListener("input", (e) => { playerQ = e.target.value; draw(); });
+    if (nflDef.length) {
+      const D = nflDef.map((d) => ({ team: d.team, ...d.row })).sort((a, b) => a.rank_pass - b.rank_pass);
+      $("#dlist").innerHTML = `<h2 class="sec">Defenses <span>What each team gives up per game · rank 1 = allows the least</span></h2>
+        <table class="hist"><thead><tr><th>Team</th><th class="r">Pass yds</th><th class="r">Rush yds</th><th class="r hide-sm">Catches</th><th class="r">TDs</th><th class="r hide-sm">GP</th></tr></thead><tbody>
+        ${D.map((d) => `<tr><td class="code o">${esc(d.team)}</td><td class="r">${f1(d.pyds_pg)} <span class="sub">#${d.rank_pass}</span></td><td class="r">${f1(d.ryds_pg)} <span class="sub">#${d.rank_rush}</span></td><td class="r hide-sm">${f1(d.rec_pg)}</td><td class="r">${f1(d.td_pg)} <span class="sub">#${d.rank_td}</span></td><td class="r hide-sm">${d.games}</td></tr>`).join("")}</tbody></table>
+        <p class="blurb">The model nudges a player's own estimate by his opponent's numbers here (shrunk toward average, at most ±15%). Kalshi's pregame line already prices the matchup, so this only moves the part of the estimate that's his own history.</p>`;
+    }
+  } catch (e) { $("#plist").innerHTML = errorBox(e); }
+}
+
+let nHit = store.get("props.nhit", "");
+async function renderNflPlayer(key) {
+  const main = $("#main");
+  const back = `<a class="back" href="#/players">← All players</a>`;
+  main.innerHTML = back + skeleton(5);
+  try {
+    const [p] = await rest(`props_nfl_players?select=*&key=eq.${encodeURIComponent(key)}`);
+    if (!p) { main.innerHTML = `${back}<div class="empty"><h3>No history for this player yet</h3><p>Players show up once they've played a game this season.</p></div>`; return; }
+    document.title = `${p.name} · Prop Tape`;
+    const a = p.avg || {}, e = p.eff || {};
+    const tiles = {
+      QB: [["pyds", "Pass yds"], ["comp", "Completions"], ["ptd", "Pass TDs"], ["ryds", "Rush yds"]],
+      RB: [["ryds", "Rush yds"], ["ratt", "Carries"], ["recyds", "Rec yds"], ["td", "TDs"]],
+      REC: [["recyds", "Rec yds"], ["rec", "Catches"], ["tgt", "Targets"], ["td", "TDs"]],
+    }[p.role] || [];
+    let h = `${back}<section class="who-h"><h1>${esc(p.name)}</h1><div class="meta">${esc(p.team || "")}${p.pos ? ` · ${esc(p.pos)}` : ""} · ${p.gp} games · updated ${ago(p.updated_at)}</div></section>
+      <div class="line4">${tiles.map(([k, l]) => `<div><b>${f1(a[k])}</b><span>${l} a game</span></div>`).join("")}</div>`;
+    const effs = [];
+    if (a.patt >= 10) effs.push(`${f1(a.comp)} of ${f1(a.patt)} passes (${Math.round(a.comp / Math.max(a.patt, 1) * 100)}%), ${f1(e.ypcomp)} yds per completion`);
+    if (a.ratt >= 2) effs.push(`${f1(e.ypc)} yds per carry`);
+    if (a.tgt >= 1.5) effs.push(`catches ${Math.round(a.rec / Math.max(a.tgt, 0.1) * 100)}% of targets, ${f1(e.ypr)} yds per catch`);
+    if (effs.length) h += `<p class="blurb">${effs.join(" · ")}. Per-play averages are shrunk toward the league so a few big plays don't swing them.</p>`;
+
+    const lines = p.lines || {};
+    const order = { QB: ["pyds", "comp", "ptd", "ryds"], RB: ["ryds", "rryds", "ratt", "rec", "td"], REC: ["recyds", "rec", "rryds", "td"] }[p.role] || [];
+    const keys = [...order.filter((k) => lines[k]), ...Object.keys(lines).filter((k) => !order.includes(k))];
+    const hk = keys.includes(nHit) ? nHit : keys[0];
+    if (hk) {
+      const L = lines[hk], sd = (p.sd || {})[hk];
+      h += `<h2 class="sec">How often he clears each line <span>${p.gp} games</span></h2>
+        <div class="controls" style="padding-top:4px"><span class="seg" role="group" aria-label="Stat">${keys.map((k) => `<button data-h="${k}" aria-pressed="${hk === k}">${NSTAT[k] || k}</button>`).join("")}</span></div>
+        <ul class="hits">${Object.entries(L).map(([t, n]) => `<li><span class="t">${t}+</span><span class="track"><i style="width:${n / p.gp * 100}%"></i></span><span class="n"><b>${Math.round(n / p.gp * 100)}%</b> · ${n}/${p.gp}</span></li>`).join("")}</ul>
+        ${sd != null && a[hk] ? `<p class="blurb">Consistency: his ${(NSTAT[hk] || hk).toLowerCase()} usually land within about ±${Math.round(sd)} of his ${f1(a[hk])} average. ${sd / Math.max(a[hk], 1) > 0.5 ? "That's swingy." : sd / Math.max(a[hk], 1) < 0.3 ? "That's steady." : ""}</p>` : ""}`;
+    }
+
+    const S = p.splits || {}, cols = (NROLE[p.role] || NROLE.REC).cols.filter(([k]) => ["pyds", "comp", "ptd", "ratt", "ryds", "rec", "recyds", "tgt", "td"].includes(k));
+    const SPL = [["home", "Home"], ["away", "Away"], ["wins", "Team won"], ["losses", "Team lost"], ["miss", "A top teammate was out"]];
+    h += `<h2 class="sec">Splits</h2><table class="hist"><thead><tr><th>Situation</th><th class="r">GP</th>${cols.map(([, l], i) => `<th class="r ${i >= 3 ? "hide-sm" : ""}">${l.replace(/^(PASS|RUSH|REC) (YDS|TD)$/, "$2")}</th>`).join("")}</tr></thead><tbody>
+      ${SPL.filter(([k]) => S[k]).map(([k, l]) => `<tr><td>${l}</td><td class="r">${S[k].gp}</td>${cols.map(([c], i) => `<td class="r ${i >= 3 ? "hide-sm" : ""}">${f1(S[k][c])}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+
+    const lc = { QB: [["comp", "CMP"], ["patt", "ATT"], ["pyds", "YDS"], ["ptd", "TD"], ["ryds", "RUSH"]],
+                 RB: [["ratt", "CAR"], ["ryds", "YDS"], ["rec", "REC"], ["recyds", "REC YDS"], ["td", "TD"]],
+                 REC: [["tgt", "TGT"], ["rec", "REC"], ["recyds", "YDS"], ["td", "TD"]] }[p.role] || [];
+    h += `<h2 class="sec">Last ${(p.log || []).length} games</h2><table class="hist"><thead><tr><th>Date</th><th>Opp</th><th class="r hide-sm">Result</th>${lc.map(([, l], i) => `<th class="r ${i >= 4 ? "hide-sm" : ""}">${l}</th>`).join("")}</tr></thead><tbody>
+      ${(p.log || []).map((g) => `<tr><td>${new Date(g.d + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" })}</td><td>${g.home === false ? "@" : "vs"} ${esc(g.opp || "")}</td>
+        <td class="r hide-sm">${g.won == null ? "" : `${g.won ? `<span class="res-w">W</span>` : `<span class="res-l">L</span>`} <span class="sub">${g.margin > 0 ? "+" : ""}${g.margin ?? ""}</span>`}</td>
+        ${lc.map(([k], i) => `<td class="r ${i >= 4 ? "hide-sm" : ""}">${i === (p.role === "QB" ? 2 : 1) || (p.role === "REC" && i === 2) ? `<b>${g[k] ?? 0}</b>` : g[k] ?? 0}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+    main.innerHTML = h;
+    main.querySelectorAll("[data-h]").forEach((b) => b.onclick = () => { nHit = b.dataset.h; store.set("props.nhit", nHit); renderNflPlayer(key); });
+  } catch (err) { main.innerHTML = errorBox(err); }
+}
+
 // ---------- bankroll ----------
 const BANK_START = 500;
 const nightOf = (ts) => new Date(ts).toLocaleDateString("en-US", { timeZone: "America/Los_Angeles", weekday: "short", month: "short", day: "numeric" });
@@ -799,21 +906,31 @@ function bankChart(points) {
     <div class="key"><span><i style="background:${last >= BANK_START ? "var(--buy)" : "var(--sell)"}"></i>Bankroll after each settled bet · dashed line = $${BANK_START} start</span></div></div>`;
 }
 const TEAM_FIX = { UTAH: "UTA", GS: "GSW", NY: "NYK", SA: "SAS", NO: "NOP", WSH: "WAS" };
+// Kalshi NFL titles say "LA Chargers"; the nickname gives ESPN's abbreviation
+const NFL_NICK = { cardinals: "ARI", falcons: "ATL", ravens: "BAL", bills: "BUF", panthers: "CAR", bears: "CHI", bengals: "CIN",
+  browns: "CLE", cowboys: "DAL", broncos: "DEN", lions: "DET", packers: "GB", texans: "HOU", colts: "IND", jaguars: "JAX",
+  chiefs: "KC", raiders: "LV", chargers: "LAC", rams: "LAR", dolphins: "MIA", vikings: "MIN", patriots: "NE", saints: "NO",
+  giants: "NYG", jets: "NYJ", eagles: "PHI", steelers: "PIT", "49ers": "SF", seahawks: "SEA", buccaneers: "TB", titans: "TEN", commanders: "WSH" };
 const gcode = (p) => String(p.event_ticker || "").split("-").slice(1).join("-");
 async function slipInfo(rows) {
   const codes = [...new Set(rows.map(gcode).filter(Boolean))];
   const keys = [...new Set(rows.filter((p) => !isNFL(p)).map((p) => pkey(p.player)))];
+  const nkeys = [...new Set(rows.filter(isNFL).map((p) => nkey(p.player)))];
   const q = (xs) => xs.map((x) => `"${encodeURIComponent(x)}"`).join(",");
-  const [games, players] = await Promise.all([
+  const [games, players, nplayers] = await Promise.all([
     codes.length ? rest(`props_games?select=code,title,status,home_points,away_points&code=in.(${q(codes)})`).catch(() => []) : [],
     keys.length ? rest(`props_players?select=key,team&key=in.(${q(keys)})`).catch(() => []) : [],
+    nkeys.length ? rest(`props_nfl_players?select=key,team&key=in.(${q(nkeys)})`).catch(() => []) : [],
   ]);
   const G = new Map(games.map((g) => [g.code, g])), T = new Map(players.map((r) => [r.key, TEAM_FIX[r.team] || r.team]));
+  const NT = new Map(nplayers.map((r) => [r.key, r.team]));
   return (p) => {
-    const g = G.get(gcode(p)), team = isNFL(p) ? "" : T.get(pkey(p.player)) || "";
+    const nfl = isNFL(p), g = G.get(gcode(p));
+    const team = nfl ? (p.adj && p.adj.team) || NT.get(nkey(p.player)) || "" : T.get(pkey(p.player)) || "";
     let away = "", home = "";
-    const m = g && /^(\S+).* at (\S+)/.exec(g.title || "");
-    if (m) [away, home] = [m[1], m[2]];
+    const m = g && /^(\S+)\s+(.*?)\s+at\s+(\S+)\s+(.*?)\s*$/.exec(g.title || "");
+    const nick = (ab, rest) => (nfl && NFL_NICK[(rest || "").split(" ").pop().toLowerCase()]) || ab;
+    if (m) [away, home] = [nick(m[1], m[2]), nick(m[3], m[4])];
     const mark = (t) => (t && team && t === team ? `<b>${esc(t)}</b>` : esc(t));
     const nw = (x) => `<span style="white-space:nowrap">${x}</span>`;
     const game = m ? nw(`${mark(away)} @ ${mark(home)}`) + (g.status === "final" ? ` · ${nw(`${g.away_points}–${g.home_points} F`)}` : "") : esc(gcode(p).replace(/^\d{2}[A-Z]{3}\d{2}/, ""));
@@ -891,10 +1008,10 @@ function route() {
   clearInterval(timer);
   const [view, arg] = location.hash.replace(/^#\/?/, "").split("/");
   document.title = "Prop Tape";
-  if (view === "p" && arg) {
+  if ((view === "p" || view === "n") && arg) {
     document.querySelectorAll("nav.views a[data-view]").forEach((a) => a.dataset.view === "players" ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
     window.scrollTo(0, 0);
-    return renderPlayer(decodeURIComponent(arg));
+    return view === "n" ? renderNflPlayer(decodeURIComponent(arg)) : renderPlayer(decodeURIComponent(arg));
   }
   if (!view) { location.hash = `#/${store.get("props.last", "live")}`; return; }
   document.querySelectorAll("nav.views a[data-view]").forEach((a) => a.dataset.view === view ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
