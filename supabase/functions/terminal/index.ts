@@ -88,7 +88,7 @@ async function discover(pages = 2) {
 }
 
 // ---------- backfill (daily index) ----------
-async function backfill(day: string) {
+async function backfill(day: string, history = false) {
   const d = day.replaceAll("-", "");
   const q = Math.floor((Number(d.slice(4, 6)) - 1) / 3) + 1;
   const url = `https://www.sec.gov/Archives/edgar/daily-index/${d.slice(0, 4)}/QTR${q}/form.${d}.idx`;
@@ -103,7 +103,7 @@ async function backfill(day: string) {
     const [, form, filed, path, acc] = m;
     if (!rows.has(acc)) {
       rows.set(acc, {
-        accession: acc, path, form_type: form,
+        accession: acc, path, form_type: form, history,
         filed_at: `${filed.slice(0, 4)}-${filed.slice(4, 6)}-${filed.slice(6, 8)}T21:00:00Z`,
       });
     }
@@ -133,7 +133,7 @@ function easternToUtc(stamp: string): string | null {
   return new Date(`${y}-${mo}-${d}T${h}:${mi}:${s}${hours.startsWith("-") ? "-" : "+"}${hours.replace(/[+-]/, "").padStart(2, "0")}:00`).toISOString();
 }
 
-async function processOne(f: { accession: string; path: string; form_type: string | null; filed_at: string | null }) {
+async function processOne(f: { accession: string; path: string; form_type: string | null; filed_at: string | null; history?: boolean }) {
   const res = await sec(`https://www.sec.gov/Archives/${f.path}`);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const txt = await res.text();
@@ -145,7 +145,7 @@ async function processOne(f: { accession: string; path: string; form_type: strin
   const lead = p.owners[0];
   const others = p.owners.length > 1 ? ` +${p.owners.length - 1}` : "";
 
-  const trades = p.trades.map((t) => ({
+  const all = p.trades.map((t) => ({
     accession: f.accession,
     seq: t.seq,
     form_type: p.formType,
@@ -170,6 +170,13 @@ async function processOne(f: { accession: string; path: string; form_type: strin
     ownership: t.ownership,
     planned: p.planned,
   }));
+  // History backfill keeps only open-market buys, so two years fit in the free database
+  const trades = f.history ? all.filter((t) => t.code === "P" && !t.derivative) : all;
+  if (f.history && !trades.length) {
+    const { error } = await db.from("insider_filings").delete().eq("accession", f.accession);
+    if (error) throw error;
+    return 0;
+  }
   if (trades.length) {
     const { error } = await db.from("insider_trades").upsert(trades, { onConflict: "accession,seq", ignoreDuplicates: true });
     if (error) throw error;
@@ -299,7 +306,7 @@ Deno.serve(async (req) => {
     if (mode === "backfill") {
       const day = params.get("date");
       if (!day || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return json({ error: "date=YYYY-MM-DD required" }, 400);
-      out.backfill = await backfill(day);
+      out.backfill = await backfill(day, params.get("history") === "1");
     }
     if (mode === "tickers") out.tickers = await refreshTickers();
     return json(out);

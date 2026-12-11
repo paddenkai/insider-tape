@@ -100,3 +100,10 @@ Paper-only scanner for Kalshi live NBA player props. The scanner (`prop_scanner.
 The scanner also keeps an ESPN play-by-play history on the Mac (`pbp_history.py`): each player's minutes and production by quarter, blowout vs close 4th-quarter minutes, and live on-court status from substitutions. Board and pick rows carry `oncourt` (1/0/null) and `qfactor` (season-rate multiplier for the quarters left).
 
 `props_players` (one row per player, refreshed each morning by `prop_scanner.py history` via `props_push_players`) feeds the Players tab: season line, minutes/points by quarter, Q4 minutes in close games vs blowouts, line hit rates, home/away, rest and win/loss splits, and the last 20 games.
+
+## Insider track records (Dec 10, in progress)
+
+- **History load**: `terminal-history` walks back one trading day every 3 minutes (cursor in `insider_history_cursor`, stops at 2024-12-01), queuing that day's Form 4s with `history = true`. History filings keep only open-market buys; filings without buys are deleted after parsing. `terminal-flag-suspect-all` re-runs the typo check nightly over everything.
+- **Buy campaigns** (`insider_buy_events`): one row per officer/director buying a stock, with their follow-up buys within 30 days folded in. Rebuilt hourly by `insider_build_events()`.
+- **Scoring**: bot `?mode=track` (cron `insider-track`, every 3 min, 60 stocks per run) fills 1/3/6-month returns vs SPY using 2 years of Yahoo daily prices.
+- **`insider_track` view**: per insider — buys scored, median 3-month return vs S&P, hit rate (share that beat the S&P), tier: `proven` (3+ buys, 60%+ hits, median > +2%), `poor` (3+ buys, ≤34% hits, median < −2%), else `unproven`.

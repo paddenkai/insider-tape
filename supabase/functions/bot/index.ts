@@ -71,6 +71,31 @@ function yahoo(ticker: string): Promise<Bars | null> {
   return cache.get(sym)!;
 }
 
+// longer history for track records (separate cache so the 1-year bars stay small)
+const cacheLong = new Map<string, Promise<Bars | null>>();
+function yahooLong(ticker: string): Promise<Bars | null> {
+  const sym = ticker.replace(/\./g, "-");
+  if (!cacheLong.has(sym)) {
+    cacheLong.set(sym, (async () => {
+      const res = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=2y&interval=1d`, {
+        headers: { "User-Agent": "Mozilla/5.0 (InsiderTape)" },
+      });
+      if (!res.ok) { await res.body?.cancel(); return null; }
+      const j = await res.json();
+      const r = j?.chart?.result?.[0];
+      if (!r?.timestamp || (r.meta?.currency && r.meta.currency !== "USD")) return null;
+      const q = r.indicators?.quote?.[0] ?? {};
+      const bars: Bars = { dates: [], open: [], close: [], volume: [], last: r.meta?.regularMarketPrice ?? null, lastAt: r.meta?.regularMarketTime ?? null };
+      r.timestamp.forEach((t: number, i: number) => {
+        if (q.open?.[i] == null || q.close?.[i] == null) return;
+        bars.dates.push(etDate(t * 1000)); bars.open.push(q.open[i]); bars.close.push(q.close[i]); bars.volume.push(0);
+      });
+      return bars;
+    })().catch(() => null));
+  }
+  return cacheLong.get(sym)!;
+}
+
 async function log(action: string, message: string, ticker: string | null = null) {
   await db.from("bot_log").insert({ action, message, ticker });
 }
@@ -268,6 +293,58 @@ async function score(limit: number) {
   };
   await Promise.all(Array.from({ length: 4 }, worker));
   return { checked: sigs?.length ?? 0, scored, noPrice };
+}
+
+// ---------- track records: how each insider's past buys did after 1, 3 and 6 months ----------
+async function track(maxTickers: number) {
+  const stale = new Date(Date.now() - 20 * 3600e3).toISOString();
+  const { data: peek, error } = await db.from("insider_buy_events").select("ticker")
+    .in("status", ["pending", "tracking"]).or(`last_checked.is.null,last_checked.lt.${stale}`)
+    .order("last_checked", { ascending: true, nullsFirst: true }).limit(1500);
+  if (error) throw error;
+  const tickers = [...new Set((peek ?? []).map((r: any) => r.ticker))].slice(0, maxTickers);
+  if (!tickers.length) return { tickers: 0, events: 0 };
+  const spy = await yahooLong("SPY");
+  if (!spy) throw new Error("no SPY prices");
+  let events = 0, scored = 0, noPrice = 0;
+  const queue = [...tickers];
+  const worker = async () => {
+    while (queue.length) {
+      const t = queue.shift()!;
+      const { data: evs } = await db.from("insider_buy_events").select("id,signal_date,filed_at,status")
+        .eq("ticker", t).in("status", ["pending", "tracking"]);
+      const b = await yahooLong(t);
+      const now = new Date().toISOString();
+      for (const e of evs ?? []) {
+        events++;
+        if (!b || !b.dates.length) {
+          const age = (Date.now() - new Date(e.filed_at).getTime()) / 864e5;
+          await db.from("insider_buy_events").update({ last_checked: now, status: age > 7 ? "no_price" : e.status }).eq("id", e.id);
+          noPrice++; continue;
+        }
+        const idx = b.dates.findIndex((d) => d > e.signal_date);
+        const up: Record<string, unknown> = { last_checked: now };
+        if (idx > 0) {
+          const sIdx = spy.dates.indexOf(b.dates[idx]);
+          up.entry_date = b.dates[idx];
+          up.entry_price = b.open[idx];
+          for (const n of [21, 63, 126]) {
+            up[`ret_${n}d`] = retAt(b, idx, n);
+            up[`spy_${n}d`] = sIdx >= 0 ? retAt(spy, sIdx, n) : null;
+          }
+          up.status = up.ret_126d != null ? "done" : "tracking";
+          scored++;
+        } else {
+          // idx 0: price history doesn't reach back to the buy; idx -1: no trading day after it yet (or delisted)
+          const age = (Date.now() - new Date(e.filed_at).getTime()) / 864e5;
+          if (idx === 0 || age > 7) up.status = "no_price";
+        }
+        await db.from("insider_buy_events").update(up).eq("id", e.id);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: 4 }, worker));
+  return { tickers: tickers.length, events, scored, noPrice };
 }
 
 // Log a skip once per signal per reason (the bot re-checks skipped signals every run)
@@ -497,6 +574,7 @@ Deno.serve(async (req) => {
     SEC_UA = (await secret("sec_user_agent")) ?? SEC_UA;
     const out: Record<string, unknown> = { mode };
     if (mode === "ping") { await notify("Insider Tape alerts are on", "You'll get a note like this whenever the paper bot buys or sells."); return json(out); }
+    if (mode === "track") { out.track = await track(Number(params.get("tickers") ?? 40)); return json(out); }
     if (mode === "scan" || mode === "run") out.scan = await scan(Number(params.get("days") ?? 3));
     if (mode === "score" || mode === "run") out.score = await score(Number(params.get("limit") ?? 120));
     if (mode === "run") out.trade = await trade();
