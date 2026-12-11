@@ -577,11 +577,15 @@ let pickKind = store.get("props.pickKind", "bets");
 const BANKROLL_SINCE = "2026-12-11T04:00:00Z";   // when the $500 paper bankroll started
 const preBankroll = (p) => new Date(p.ts) < new Date(BANKROLL_SINCE);
 function pickRow(p) {
-  const isBet = num(p.stake) > 0;
-  const tag = isBet
+  const isBet = num(p.stake) > 0, voided = p.adj && p.adj.void;
+  const tag = voided
+    ? `<span class="kind old">Voided · was $${Math.round(num(p.stake_raw))}</span>`
+    : isBet
     ? `<span class="kind bet">Bet $${Math.round(p.stake)}</span>${preBankroll(p) ? `<span class="kind old">first night</span>` : ""}`
     : `<span class="kind trk">Tracked · $0</span>`;
-  const res = p.result == null
+  const res = voided
+    ? `<div class="res p" style="font-size:15px">Voided</div><div class="sub">${esc(p.adj.void)}</div>`
+    : p.result == null
     ? `<div class="res p">Pending</div>`
     : p.result === "scalar"
       ? `<div class="res ${num(p.pnl ?? p.pnl_flat) >= 0 ? "w" : "l"}" style="font-size:15px">Fair price</div><div class="sub">${voidNote(p)} · ${usd(isBet ? p.pnl : p.pnl_flat)}${isBet ? "" : " at $15"}</div>`
