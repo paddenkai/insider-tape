@@ -299,6 +299,21 @@ nav.views .out { margin-left: auto; color: var(--ink-3); }
 .sumrow div { background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--radius); padding: 10px 12px; color: var(--ink-2); font-size: 13px; }
 .sumrow b { display: block; font-size: 24px; font-weight: 820; font-stretch: 115%; color: var(--ink); line-height: 1.1; }
 @media (max-width: 640px) { .sumrow { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* bankroll */
+.bankhead { display: grid; grid-template-columns: 1.4fr repeat(3, minmax(0, 1fr)); gap: 10px; margin: 18px 0 8px; }
+.bankhead > div { background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--radius); padding: 12px 14px; color: var(--ink-2); font-size: 13px; }
+.bankhead b { display: block; font-size: 26px; font-weight: 840; font-stretch: 115%; color: var(--ink); line-height: 1.1; }
+.bankhead .main b { font-size: 40px; }
+.freebar { height: 10px; border-radius: 5px; background: var(--rule); overflow: hidden; margin: 6px 0 2px; display: flex; }
+.freebar i { display: block; height: 100%; }
+.freebar .fr { background: var(--buy); } .freebar .ip { background: var(--gold); }
+table.ledger { width: 100%; border-collapse: collapse; font-size: 14px; margin: 6px 0 30px; }
+.ledger th { text-align: right; font-weight: 560; color: var(--ink-3); font-size: 12.5px; padding: 8px 6px 6px; border-bottom: 1px solid var(--rule); white-space: nowrap; }
+.ledger td { padding: 9px 6px; border-bottom: 1px solid var(--rule); text-align: right; vertical-align: top; }
+.ledger th:first-child, .ledger td:first-child, .ledger th:nth-child(2), .ledger td:nth-child(2) { text-align: left; }
+.ledger td .sub { color: var(--ink-3); font-size: 12.5px; }
+.ledger tr.open td { background: var(--gold-wash); }
+@media (max-width: 640px) { .bankhead { grid-template-columns: repeat(2, minmax(0, 1fr)); } .bankhead .main { grid-column: 1 / -1; } .ledger .hide-sm { display: none; } }
 .side { display: inline-block; font-size: 11.5px; font-weight: 750; padding: 1px 7px; border-radius: 5px; margin-right: 6px; vertical-align: 2px; letter-spacing: .03em; }
 .side.yes { background: var(--buy-wash); color: var(--buy); }
 .side.no { background: var(--sell-wash); color: var(--sell); }
@@ -378,6 +393,7 @@ table.pl { width: 100%; border-collapse: collapse; font-size: 14.5px; margin: 6p
     <a href="#/live" data-view="live">Live</a>
     <a href="#/picks" data-view="picks">Picks <span class="n" id="picksN"></span></a>
     <a href="#/players" data-view="players">Players</a>
+    <a href="#/bank" data-view="bank">Bankroll</a>
     <a href="#/score" data-view="score">Scorecard</a>
     <a class="out" href="./">Insider Tape →</a>
   </nav>
@@ -762,6 +778,77 @@ async function renderPlayer(key) {
   } catch (e) { main.innerHTML = errorBox(e); }
 }
 
+
+// ---------- bankroll ----------
+const BANK_START = 500;
+const nightOf = (ts) => new Date(ts).toLocaleDateString("en-US", { timeZone: "America/Los_Angeles", weekday: "short", month: "short", day: "numeric" });
+const payout = (p) => { const c = num(p.stake) / num(p.ask); return c * (1 - num(p.ask)) - Math.ceil(0.07 * c * num(p.ask) * (1 - num(p.ask)) * 100) / 100; };
+function bankChart(points) {
+  if (points.length < 2) return "";
+  const W = 600, H = 160, pad = 8;
+  const vals = points.map((p) => p.v), lo = Math.min(...vals, BANK_START), hi = Math.max(...vals, BANK_START), span = hi - lo || 1;
+  const x = (i) => pad + i * (W - pad * 2) / (points.length - 1), y = (v) => pad + (hi - v) / span * (H - pad * 2);
+  const d = points.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.v).toFixed(1)}`).join("");
+  const last = vals[vals.length - 1];
+  return `<div class="chart"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Bankroll after each settled bet">
+    <line x1="0" x2="${W}" y1="${y(BANK_START)}" y2="${y(BANK_START)}" stroke="var(--rule)" stroke-dasharray="4 4"/>
+    <path d="${d}" fill="none" stroke="${last >= BANK_START ? "var(--buy)" : "var(--sell)"}" stroke-width="2.5" vector-effect="non-scaling-stroke"/></svg>
+    <div class="key"><span><i style="background:${last >= BANK_START ? "var(--buy)" : "var(--sell)"}"></i>Bankroll after each settled bet · dashed line = $${BANK_START} start</span></div></div>`;
+}
+async function renderBank() {
+  const main = $("#main");
+  main.innerHTML = skeleton(6);
+  try {
+    const rows = await rest(`props_pick_results?select=*&stake=gt.0&ts=gte.${BANKROLL_SINCE}&order=ts.asc&limit=5000`);
+    const settled = rows.filter((p) => p.result != null).sort((a, b) => new Date(a.settled_at || a.ts) - new Date(b.settled_at || b.ts));
+    const open = rows.filter((p) => p.result == null);
+    let bank = BANK_START;
+    const after = new Map(), points = [{ v: BANK_START }];
+    for (const p of settled) { bank += num(p.pnl); after.set(p.ticker + p.side, bank); points.push({ v: bank }); }
+    const inPlay = open.reduce((a, p) => a + num(p.stake), 0), free = Math.max(0, bank - inPlay);
+    const wins = settled.filter((p) => p.won).length, profit = bank - BANK_START;
+    const bet = rows.reduce((a, p) => a + num(p.stake), 0);
+    const best = settled.reduce((m, p) => (num(p.pnl) > num(m?.pnl ?? -1e9) ? p : m), null);
+    const worst = settled.reduce((m, p) => (num(p.pnl) < num(m?.pnl ?? 1e9) ? p : m), null);
+
+    let h = `<section class="bankhead">
+      <div class="main"><b class="${pcls(profit)}">$${bank.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b>${profit >= 0 ? "Up" : "Down"} ${usd(Math.abs(profit), false)} (${profit >= 0 ? "+" : "−"}${Math.abs(profit / BANK_START * 100).toFixed(1)}%) from the $${BANK_START} start
+        <div class="freebar" title="Free vs in play"><i class="fr" style="width:${bank > 0 ? free / bank * 100 : 0}%"></i><i class="ip" style="width:${bank > 0 ? Math.min(100, inPlay / bank * 100) : 0}%"></i></div>
+        <span class="pos">$${free.toFixed(0)} free</span> · <span style="color:var(--gold)">$${inPlay.toFixed(0)} in play</span></div>
+      <div><b>${settled.length ? `${wins}–${settled.length - wins}` : "—"}</b>won–lost${open.length ? ` · ${open.length} open` : ""}</div>
+      <div><b>$${Math.round(bet).toLocaleString()}</b>total bet</div>
+      <div><b class="${pcls(profit)}">${settled.length ? `${profit >= 0 ? "+" : "−"}${Math.abs(profit / Math.max(1, settled.reduce((a, p) => a + num(p.stake), 0)) * 100).toFixed(1)}%` : "—"}</b>return per $ bet</div>
+    </section>
+    <p class="rules">Paper money only. Started with $${BANK_START} on ${new Date(BANKROLL_SINCE).toLocaleDateString("en-US", { month: "short", day: "numeric" })}. Wins grow it and losses shrink it; bets are sized from the current balance (up to $50 each, $75 per player and $250 per game, max 4 bets a game) and can never use money already riding on open bets.${best ? ` Best bet: ${esc(best.player)} ${best.line}+ ${statLabel(best.stat)} ${best.side.toUpperCase()} (${usd(best.pnl)}).` : ""}${worst && worst !== best && num(worst.pnl) < 0 ? ` Worst: ${esc(worst.player)} ${worst.line}+ ${statLabel(worst.stat)} ${worst.side.toUpperCase()} (${usd(worst.pnl)}).` : ""}</p>
+    ${bankChart(points)}`;
+
+    // nights
+    const nights = new Map();
+    for (const p of rows) { const k = nightOf(p.ts); if (!nights.has(k)) nights.set(k, []); nights.get(k).push(p); }
+    let running = BANK_START;
+    const nightRows = [...nights.entries()].map(([k, ps]) => {
+      const st = ps.filter((p) => p.result != null), w = st.filter((p) => p.won).length, pnl = st.reduce((a, p) => a + num(p.pnl), 0);
+      running += pnl;
+      return `<tr><td>${k}</td><td class="r">${ps.length}</td><td class="r">${st.length ? `${w}–${st.length - w}` : "—"}${ps.length - st.length ? ` <span class="sub">(${ps.length - st.length} open)</span>` : ""}</td><td class="r hide-sm">$${Math.round(ps.reduce((a, p) => a + num(p.stake), 0))}</td><td class="r ${pcls(pnl)}">${usd(pnl)}</td><td class="r">$${running.toFixed(0)}</td></tr>`;
+    }).reverse();
+    h += `<h2 class="sec">Night by night</h2>
+      <table class="hist"><thead><tr><th>Night</th><th class="r">Bets</th><th class="r">W–L</th><th class="r hide-sm">Bet</th><th class="r">Profit</th><th class="r">Bankroll</th></tr></thead><tbody>${nightRows.join("") || `<tr><td colspan="6">No bets yet.</td></tr>`}</tbody></table>`;
+
+    // open bets
+    if (open.length) {
+      h += `<h2 class="sec">Riding now <span>$${inPlay.toFixed(0)} on ${open.length} bet${open.length > 1 ? "s" : ""}</span></h2>
+      <table class="ledger"><thead><tr><th>Bet</th><th></th><th class="r">Price</th><th class="r">Stake</th><th class="r">Pays if it wins</th></tr></thead><tbody>
+      ${open.slice().reverse().map((p) => `<tr class="open"><td><b>${esc(p.player)}</b><div class="sub">${nightOf(p.ts)} · ${when(p.ts).split(", ").pop()}</div></td><td><span class="side ${p.side}">${p.side.toUpperCase()}</span>${p.line}+ ${statLabel(p.stat)}</td><td class="r">${cents(p.ask)}</td><td class="r">$${Math.round(p.stake)}</td><td class="r pos">+${usd(payout(p), false)}</td></tr>`).join("")}</tbody></table>`;
+    }
+
+    // ledger
+    h += `<h2 class="sec">Every settled bet <span>newest first</span></h2>
+      <table class="ledger"><thead><tr><th>Bet</th><th></th><th class="r hide-sm">Price</th><th class="r">Stake</th><th class="r">Result</th><th class="r">Bankroll</th></tr></thead><tbody>
+      ${settled.slice().reverse().map((p) => `<tr><td><b>${esc(p.player)}</b><div class="sub">${nightOf(p.ts)}</div></td><td><span class="side ${p.side}">${p.side.toUpperCase()}</span>${p.line}+ ${statLabel(p.stat)}</td><td class="r hide-sm">${cents(p.ask)}</td><td class="r">$${Math.round(p.stake)}</td><td class="r ${pcls(num(p.pnl))}" style="white-space:nowrap"><span class="hide-sm">${p.won ? "Won " : "Lost "}</span>${usd(p.pnl)}</td><td class="r">$${after.get(p.ticker + p.side).toFixed(0)}</td></tr>`).join("") || `<tr><td colspan="6">Nothing settled yet.</td></tr>`}</tbody></table>`;
+    main.innerHTML = h;
+  } catch (e) { main.innerHTML = errorBox(e); }
+}
+
 // ---------- router ----------
 let timer;
 function route() {
@@ -776,9 +863,9 @@ function route() {
   if (!view) { location.hash = `#/${store.get("props.last", "live")}`; return; }
   document.querySelectorAll("nav.views a[data-view]").forEach((a) => a.dataset.view === view ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
   window.scrollTo(0, 0);
-  if (!["live", "picks", "players", "score"].includes(view)) { location.hash = "#/live"; return; }
+  if (!["live", "picks", "players", "bank", "score"].includes(view)) { location.hash = "#/live"; return; }
   store.set("props.last", view);
-  ({ live: renderLive, picks: renderPicks, players: renderPlayers, score: renderScore })[view]();
+  ({ live: renderLive, picks: renderPicks, players: renderPlayers, bank: renderBank, score: renderScore })[view]();
   if (view === "live") timer = setInterval(() => { if (!document.hidden) { renderLive(true); renderPulse(); } }, 15000);
 }
 window.addEventListener("hashchange", route);
