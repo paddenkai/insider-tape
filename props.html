@@ -463,7 +463,8 @@ async function renderPulse() {
     const what = !live ? `Scanner offline · last seen ${when(s.last_scan_at)}${s.message ? ` (${esc(s.message)})` : ""}`
       : s.live_games ? `<b>Scanning</b> · ${s.live_games} live game${s.live_games > 1 ? "s" : ""} · ${s.props_checked} props · updated ${ago(s.last_scan_at)}`
       : `<b>Waiting for games</b> · checked ${ago(s.last_scan_at)}`;
-    el.innerHTML = `<span class="dot ${dot}"></span><span>${what}${s.picks_today ? ` · ${s.picks_today} pick${s.picks_today > 1 ? "s" : ""} today` : ""}${live && !s.season_players ? ` · <span class="neg">no season averages</span>` : ""}</span>`;
+    const bank = s.bankroll != null ? ` · Bankroll <b>$${Math.round(s.bankroll).toLocaleString()}</b>${s.in_play ? ` ($${Math.round(s.in_play)} in play)` : ""}` : "";
+    el.innerHTML = `<span class="dot ${dot}"></span><span>${what}${bank}${s.picks_today ? ` · ${s.picks_today} pick${s.picks_today > 1 ? "s" : ""} today` : ""}${live && !s.season_players ? ` · <span class="neg">no season averages</span>` : ""}</span>`;
     return s;
   } catch { return null; }
 }
@@ -549,7 +550,7 @@ async function renderPicks() {
   const main = $("#main");
   main.innerHTML = `<div class="controls"><span class="seg" role="group" aria-label="Which picks">
     <button data-f="all" aria-pressed="${pickFilter === "all"}">All</button><button data-f="pending" aria-pressed="${pickFilter === "pending"}">Pending</button><button data-f="settled" aria-pressed="${pickFilter === "settled"}">Settled</button></span></div>
-    <p class="blurb">Every prop the model flagged: its chance beat Kalshi's price by 8+ points after fees, with real size on offer and fresh data. Each gets a paper bet sized by how much the model likes it: up to $50, less on small edges and expensive favorites, with limits per player and per game.</p>
+    <p class="blurb">Every prop the model flagged: its chance beat Kalshi's price by 8+ points after fees, with real size on offer and fresh data. Each gets a paper bet from a $500 bankroll, sized by how much the model likes it: up to $50, less on small edges and expensive favorites, never more than what isn't already riding on open bets, with limits per player and per game.</p>
     <ul class="tape" id="tape">${skeleton()}</ul>`;
   main.querySelectorAll(".seg button").forEach((b) => b.onclick = () => { pickFilter = b.dataset.f; store.set("props.pickFilter", pickFilter); renderPicks(); });
   try {
