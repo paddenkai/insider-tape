@@ -438,6 +438,8 @@ const STAT = { points: "pts", rebounds: "reb", assists: "ast", three_points_made
   passing_yards: "pass yds", rushing_yards: "rush yds", receiving_yards: "rec yds", rushing_receiving_yards: "rush+rec yds",
   receptions: "rec", passing_completions: "comp", passing_attempts: "pass att", rushing_attempts: "carries",
   passing_touchdowns: "pass TD", touchdowns: "TD" };
+// Kalshi settles at a "fair price" (not $1/$0) when a player is ruled out or the game can't finish
+const voidNote = (p) => `YES paid ${Math.round(num(p.yes_value ?? 0.5) * 100)}¢`;
 const isNFL = (r) => (r.adj && r.adj.sport === "nfl") || /^KXNFL/.test(r.series || r.event_ticker || r.ticker || "");
 // same normalization as nfl.py's norm_name (dots and dashes become spaces)
 const nkey = (n) => String(n || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[-.]/g, " ")
@@ -581,6 +583,8 @@ function pickRow(p) {
     : `<span class="kind trk">Tracked · $0</span>`;
   const res = p.result == null
     ? `<div class="res p">Pending</div>`
+    : p.result === "scalar"
+      ? `<div class="res ${num(p.pnl ?? p.pnl_flat) >= 0 ? "w" : "l"}" style="font-size:15px">Fair price</div><div class="sub">${voidNote(p)} · ${usd(isBet ? p.pnl : p.pnl_flat)}${isBet ? "" : " at $15"}</div>`
     : isBet
       ? `<div class="res ${p.won ? "w" : "l"}">${p.won ? "Won" : "Lost"} ${usd(p.pnl)}</div>`
       : `<div class="res ${p.won ? "w" : "l"}" style="font-size:15px">${p.won ? "Would've won" : "Would've lost"}</div><div class="sub">${usd(p.pnl_flat)} at $15</div>`;
@@ -952,14 +956,14 @@ async function renderBank() {
     }
     const fmtN = (v) => (Number.isInteger(num(v)) ? String(num(v)) : num(v).toFixed(1));
     const had = (p) => p.final != null
-      ? `<div class="sub">Finished with <b class="${p.won ? "pos" : "neg"}">${fmtN(p.final)}</b></div>`
+      ? `<div class="sub">${p.result === "scalar" ? "Last seen at" : "Finished with"} <b class="${p.result === "scalar" ? "" : p.won ? "pos" : "neg"}">${fmtN(p.final)}</b></div>`
       : "";
     const now = (p) => live.get(p.ticker) != null ? `<div class="sub">Has <b>${fmtN(live.get(p.ticker))}</b> now</div>` : "";
     let bank = BANK_START;
     const after = new Map(), points = [{ v: BANK_START }];
     for (const p of settled) { bank += num(p.pnl); after.set(p.ticker + p.side, bank); points.push({ v: bank }); }
     const inPlay = open.reduce((a, p) => a + num(p.stake), 0), free = Math.max(0, bank - inPlay);
-    const wins = settled.filter((p) => p.won).length, profit = bank - BANK_START;
+    const wins = settled.filter((p) => p.won).length, losses = settled.filter((p) => p.won === false).length, voids = settled.length - wins - losses, profit = bank - BANK_START;
     const bet = rows.reduce((a, p) => a + num(p.stake), 0);
     const best = settled.reduce((m, p) => (num(p.pnl) > num(m?.pnl ?? -1e9) ? p : m), null);
     const worst = settled.reduce((m, p) => (num(p.pnl) < num(m?.pnl ?? 1e9) ? p : m), null);
@@ -968,11 +972,11 @@ async function renderBank() {
       <div class="main"><b class="${pcls(profit)}">$${bank.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b>${profit >= 0 ? "Up" : "Down"} ${usd(Math.abs(profit), false)} (${profit >= 0 ? "+" : "−"}${Math.abs(profit / BANK_START * 100).toFixed(1)}%) from the $${BANK_START} start
         <div class="freebar" title="Free vs in play"><i class="fr" style="width:${bank > 0 ? free / bank * 100 : 0}%"></i><i class="ip" style="width:${bank > 0 ? Math.min(100, inPlay / bank * 100) : 0}%"></i></div>
         <span class="pos">$${free.toFixed(0)} free</span> · <span style="color:var(--gold)">$${inPlay.toFixed(0)} in play</span></div>
-      <div><b>${settled.length ? `${wins}–${settled.length - wins}` : "—"}</b>won–lost${open.length ? ` · ${open.length} open` : ""}</div>
+      <div><b>${settled.length ? `${wins}–${losses}` : "—"}</b>won–lost${voids ? ` · ${voids} fair-price` : ""}${open.length ? ` · ${open.length} open` : ""}</div>
       <div><b>$${Math.round(bet).toLocaleString()}</b>total bet</div>
       <div><b class="${pcls(profit)}">${settled.length ? `${profit >= 0 ? "+" : "−"}${Math.abs(profit / Math.max(1, settled.reduce((a, p) => a + num(p.stake), 0)) * 100).toFixed(1)}%` : "—"}</b>return per $ bet</div>
     </section>
-    <p class="rules">Paper money only. Started with $${BANK_START} on ${new Date(BANKROLL_SINCE).toLocaleDateString("en-US", { month: "short", day: "numeric" })}. Wins grow it and losses shrink it; bets are sized from the current balance (up to $50 each, $75 per player and $250 per game, max 4 bets a game) and can never use money already riding on open bets.${best ? ` Best bet: ${esc(best.player)} ${best.line}+ ${statLabel(best.stat)} ${best.side.toUpperCase()} (${usd(best.pnl)}).` : ""}${worst && worst !== best && num(worst.pnl) < 0 ? ` Worst: ${esc(worst.player)} ${worst.line}+ ${statLabel(worst.stat)} ${worst.side.toUpperCase()} (${usd(worst.pnl)}).` : ""}</p>
+    <p class="rules">Paper money only. Started with $${BANK_START} on ${new Date(BANKROLL_SINCE).toLocaleDateString("en-US", { month: "short", day: "numeric" })}. Wins grow it and losses shrink it; bets are sized from the current balance (up to $50 each, $75 per player and $250 per game, max 4 bets a game) and can never use money already riding on open bets.${voids ? " A fair-price bet is one Kalshi settled at a set price instead of $1 or $0 (usually because the player was ruled out or left the game)." : ""}${best ? ` Best bet: ${esc(best.player)} ${best.line}+ ${statLabel(best.stat)} ${best.side.toUpperCase()} (${usd(best.pnl)}).` : ""}${worst && worst !== best && num(worst.pnl) < 0 ? ` Worst: ${esc(worst.player)} ${worst.line}+ ${statLabel(worst.stat)} ${worst.side.toUpperCase()} (${usd(worst.pnl)}).` : ""}</p>
     ${bankChart(points)}`;
 
     // nights
@@ -980,9 +984,9 @@ async function renderBank() {
     for (const p of rows) { const k = nightOf(p.ts); if (!nights.has(k)) nights.set(k, []); nights.get(k).push(p); }
     let running = BANK_START;
     const nightRows = [...nights.entries()].map(([k, ps]) => {
-      const st = ps.filter((p) => p.result != null), w = st.filter((p) => p.won).length, pnl = st.reduce((a, p) => a + num(p.pnl), 0);
+      const st = ps.filter((p) => p.result != null), w = st.filter((p) => p.won).length, l = st.filter((p) => p.won === false).length, pnl = st.reduce((a, p) => a + num(p.pnl), 0);
       running += pnl;
-      return `<tr><td>${k}</td><td class="r">${ps.length}</td><td class="r">${st.length ? `${w}–${st.length - w}` : "—"}${ps.length - st.length ? ` <span class="sub">(${ps.length - st.length} open)</span>` : ""}</td><td class="r hide-sm">$${Math.round(ps.reduce((a, p) => a + num(p.stake), 0))}</td><td class="r ${pcls(pnl)}">${usd(pnl)}</td><td class="r">$${running.toFixed(0)}</td></tr>`;
+      return `<tr><td>${k}</td><td class="r">${ps.length}</td><td class="r">${st.length ? `${w}–${l}` : "—"}${ps.length - st.length ? ` <span class="sub">(${ps.length - st.length} open)</span>` : ""}</td><td class="r hide-sm">$${Math.round(ps.reduce((a, p) => a + num(p.stake), 0))}</td><td class="r ${pcls(pnl)}">${usd(pnl)}</td><td class="r">$${running.toFixed(0)}</td></tr>`;
     }).reverse();
     h += `<h2 class="sec">Night by night</h2>
       <table class="hist"><thead><tr><th>Night</th><th class="r">Bets</th><th class="r">W–L</th><th class="r hide-sm">Bet</th><th class="r">Profit</th><th class="r">Bankroll</th></tr></thead><tbody>${nightRows.join("") || `<tr><td colspan="6">No bets yet.</td></tr>`}</tbody></table>`;
@@ -997,7 +1001,7 @@ async function renderBank() {
     // ledger
     h += `<h2 class="sec">Every settled bet <span>newest first</span></h2>
       <table class="ledger"><thead><tr><th>Bet</th><th></th><th class="r hide-sm">Price</th><th class="r">Stake</th><th class="r">Result</th><th class="r">Bankroll</th></tr></thead><tbody>
-      ${settled.slice().reverse().map((p) => `<tr><td><b>${esc(p.player)}</b><div class="sub">${info(p)}</div><div class="sub">${nightOf(p.ts)}</div></td><td><span class="side ${p.side}">${p.side.toUpperCase()}</span>${p.line}+ ${statLabel(p.stat)}${had(p)}</td><td class="r hide-sm">${cents(p.ask)}</td><td class="r">$${Math.round(p.stake)}</td><td class="r ${pcls(num(p.pnl))}" style="white-space:nowrap"><span class="hide-sm">${p.won ? "Won " : "Lost "}</span>${usd(p.pnl)}</td><td class="r">$${after.get(p.ticker + p.side).toFixed(0)}</td></tr>`).join("") || `<tr><td colspan="6">Nothing settled yet.</td></tr>`}</tbody></table>`;
+      ${settled.slice().reverse().map((p) => `<tr><td><b>${esc(p.player)}</b><div class="sub">${info(p)}</div><div class="sub">${nightOf(p.ts)}</div></td><td><span class="side ${p.side}">${p.side.toUpperCase()}</span>${p.line}+ ${statLabel(p.stat)}${had(p)}</td><td class="r hide-sm">${cents(p.ask)}</td><td class="r">$${Math.round(p.stake)}</td><td class="r ${pcls(num(p.pnl))}" style="white-space:nowrap"><span class="hide-sm">${p.result === "scalar" ? "Fair price " : p.won ? "Won " : "Lost "}</span>${usd(p.pnl)}${p.result === "scalar" ? `<div class="sub">${voidNote(p)}</div>` : ""}</td><td class="r">$${after.get(p.ticker + p.side).toFixed(0)}</td></tr>`).join("") || `<tr><td colspan="6">Nothing settled yet.</td></tr>`}</tbody></table>`;
     main.innerHTML = h;
   } catch (e) { main.innerHTML = errorBox(e); }
 }
