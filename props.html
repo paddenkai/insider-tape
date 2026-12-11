@@ -289,6 +289,16 @@ nav.views .out { margin-left: auto; color: var(--ink-3); }
 .court.on { background: var(--buy-wash); color: var(--buy); }
 .court.off { background: var(--rule); color: var(--ink-2); }
 .adjn { color: var(--gold); font-size: 13px; margin-top: 2px; }
+.kind { display: inline-block; font-size: 11.5px; font-weight: 700; padding: 1px 8px; border-radius: 999px; margin-top: 4px; margin-right: 4px; letter-spacing: .02em; }
+.kind.bet { background: var(--buy-wash); color: var(--buy); }
+.kind.trk { background: var(--rule); color: var(--ink-3); }
+.kind.old { background: var(--gold-wash); color: var(--gold); font-weight: 600; }
+.prop.tracked { opacity: .78; }
+.picksum { padding-top: 14px; }
+.sumrow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.sumrow div { background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--radius); padding: 10px 12px; color: var(--ink-2); font-size: 13px; }
+.sumrow b { display: block; font-size: 24px; font-weight: 820; font-stretch: 115%; color: var(--ink); line-height: 1.1; }
+@media (max-width: 640px) { .sumrow { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .side { display: inline-block; font-size: 11.5px; font-weight: 750; padding: 1px 7px; border-radius: 5px; margin-right: 6px; vertical-align: 2px; letter-spacing: .03em; }
 .side.yes { background: var(--buy-wash); color: var(--buy); }
 .side.no { background: var(--sell-wash); color: var(--sell); }
@@ -481,7 +491,9 @@ function propRow(r) {
   const side = (num(r.edge_yes) ?? -1) >= (num(r.edge_no) ?? -1) ? "yes" : "no";
   const pctDone = r.line ? Math.min(100, (r.current / r.line) * 100) : 0;
   const edgeTag = r.flagged_side
-    ? `<span class="edge hot">★ ${num(r.stake) > 0 ? `$${Math.round(r.stake)} on ` : ""}${r.flagged_side.toUpperCase()} ${pts(r.flagged_side === "yes" ? r.edge_yes : r.edge_no)}</span>`
+    ? (num(r.stake) > 0
+        ? `<span class="edge hot">★ Bet $${Math.round(r.stake)} on ${r.flagged_side.toUpperCase()} ${pts(r.flagged_side === "yes" ? r.edge_yes : r.edge_no)}</span>`
+        : `<span class="edge">Tracked ${r.flagged_side.toUpperCase()} ${pts(r.flagged_side === "yes" ? r.edge_yes : r.edge_no)} · $0</span>`)
     : best > 0 ? `<span class="edge ${side}">${side.toUpperCase()} edge ${pts(best)}</span>` : `<span class="edge">No edge</span>`;
   return `<li class="prop ${r.flagged_side ? "flag" : ""}">
     <div class="pl"><div class="nm">${isNFL(r) ? esc(r.player) : `<a href="#/p/${encodeURIComponent(pkey(r.player))}" style="text-decoration:none">${esc(r.player)}</a>`}${court(r.oncourt)}</div><div class="ln">${r.line}+<small>${statLabel(r.stat)}</small></div></div>
@@ -534,30 +546,52 @@ async function renderLive(quiet) {
 
 // ---------- picks ----------
 let pickFilter = store.get("props.pickFilter", "all");
+let pickKind = store.get("props.pickKind", "bets");
+const BANKROLL_SINCE = "2026-12-11T04:00:00Z";   // when the $500 paper bankroll started
+const preBankroll = (p) => new Date(p.ts) < new Date(BANKROLL_SINCE);
 function pickRow(p) {
-  const bet = num(p.stake) > 0 ? `$${Math.round(p.stake)}` : null;
-  const shown = bet ? p.pnl : p.pnl_flat;
-  const res = p.result == null ? `<div class="res p">${bet ? `Bet ${bet} · pending` : "No bet (over limit) · pending"}</div>`
-    : `<div class="res ${p.won ? "w" : "l"}">${p.won ? "Won" : "Lost"} ${usd(shown)}</div><div class="sub">${bet ? `on ${bet}` : "at flat $15 (no bet, over limit)"}</div>`;
-  return `<li class="prop pick">
-    <div class="pl"><div class="nm">${isNFL(p) ? esc(p.player) : `<a href="#/p/${encodeURIComponent(pkey(p.player))}" style="text-decoration:none">${esc(p.player)}</a>`}${court(p.oncourt)}</div><div class="ln"><span class="side ${p.side}">${p.side.toUpperCase()}</span>${p.line}+<small>${statLabel(p.stat)}</small></div></div>
+  const isBet = num(p.stake) > 0;
+  const tag = isBet
+    ? `<span class="kind bet">Bet $${Math.round(p.stake)}</span>${preBankroll(p) ? `<span class="kind old">first night</span>` : ""}`
+    : `<span class="kind trk">Tracked · $0</span>`;
+  const res = p.result == null
+    ? `<div class="res p">Pending</div>`
+    : isBet
+      ? `<div class="res ${p.won ? "w" : "l"}">${p.won ? "Won" : "Lost"} ${usd(p.pnl)}</div>`
+      : `<div class="res ${p.won ? "w" : "l"}" style="font-size:15px">${p.won ? "Would've won" : "Would've lost"}</div><div class="sub">${usd(p.pnl_flat)} at $15</div>`;
+  return `<li class="prop pick ${isBet ? "" : "tracked"}">
+    <div class="pl"><div class="nm">${isNFL(p) ? esc(p.player) : `<a href="#/p/${encodeURIComponent(pkey(p.player))}" style="text-decoration:none">${esc(p.player)}</a>`}${court(p.oncourt)}</div><div class="ln"><span class="side ${p.side}">${p.side.toUpperCase()}</span>${p.line}+<small>${statLabel(p.stat)}</small></div><div>${tag}</div></div>
     <div class="sit">Had <b>${p.current}</b>, needed <b>${p.need}</b> with ${num(p.game_min_left).toFixed(0)} game min left (${periodLabel(p.period)})
       <div>${p.season_avg != null ? `Season avg ${num(p.season_avg).toFixed(1)} · ` : ""}margin ${p.margin}${qf(p.qfactor)} · ${when(p.ts)}</div>${isNFL(p) ? nflNotes(p.adj, p.season_avg) : adjNotes(p.adj, p.season_avg)}</div>
-    <div class="vs"><div class="nums"><span>Paid<b>${cents(p.ask)}</b></span><span class="mdl">Model<b>${pctp(p.model_prob)}</b></span></div>${res}</div>
+    <div class="vs"><div class="nums"><span>Price<b>${cents(p.ask)}</b></span><span class="mdl">Model<b>${pctp(p.model_prob)}</b></span></div>${res}</div>
   </li>`;
 }
 async function renderPicks() {
   const main = $("#main");
-  main.innerHTML = `<div class="controls"><span class="seg" role="group" aria-label="Which picks">
-    <button data-f="all" aria-pressed="${pickFilter === "all"}">All</button><button data-f="pending" aria-pressed="${pickFilter === "pending"}">Pending</button><button data-f="settled" aria-pressed="${pickFilter === "settled"}">Settled</button></span></div>
-    <p class="blurb">Every prop the model flagged: its chance beat Kalshi's price by 8+ points after fees, with real size on offer and fresh data. Each gets a paper bet from a $500 bankroll, sized by how much the model likes it: up to $50, less on small edges and expensive favorites, never more than what isn't already riding on open bets, with limits per player and per game.</p>
+  main.innerHTML = `<div id="picksum" class="picksum">${skeleton(1)}</div>
+    <div class="controls"><span class="seg" role="group" aria-label="Bets or tracked">
+      <button data-k="bets" aria-pressed="${pickKind === "bets"}">Bets</button><button data-k="tracked" aria-pressed="${pickKind === "tracked"}">Tracked only</button><button data-k="all" aria-pressed="${pickKind === "all"}">All</button></span>
+    <span class="seg" role="group" aria-label="Status">
+      <button data-f="all" aria-pressed="${pickFilter === "all"}">Any</button><button data-f="pending" aria-pressed="${pickFilter === "pending"}">Pending</button><button data-f="settled" aria-pressed="${pickFilter === "settled"}">Settled</button></span></div>
     <ul class="tape" id="tape">${skeleton()}</ul>`;
-  main.querySelectorAll(".seg button").forEach((b) => b.onclick = () => { pickFilter = b.dataset.f; store.set("props.pickFilter", pickFilter); renderPicks(); });
+  main.querySelectorAll("[data-k]").forEach((b) => b.onclick = () => { pickKind = b.dataset.k; store.set("props.pickKind", pickKind); renderPicks(); });
+  main.querySelectorAll("[data-f]").forEach((b) => b.onclick = () => { pickFilter = b.dataset.f; store.set("props.pickFilter", pickFilter); renderPicks(); });
   try {
     const f = pickFilter === "pending" ? "&result=is.null" : pickFilter === "settled" ? "&result=not.is.null" : "";
-    const rows = await rest(`props_pick_results?select=*${f}&order=ts.desc&limit=300`);
+    const k = pickKind === "bets" ? "&stake=gt.0" : pickKind === "tracked" ? "&or=(stake.is.null,stake.eq.0)" : "";
+    const [rows, all] = await Promise.all([
+      rest(`props_pick_results?select=*${f}${k}&order=ts.desc&limit=300`),
+      rest(`props_pick_results?select=ts,stake,result,pnl&limit=20000`),
+    ]);
+    const since = all.filter((p) => !preBankroll(p)), first = all.filter(preBankroll);
+    const bets = since.filter((p) => num(p.stake) > 0);
+    const open = bets.filter((p) => p.result == null);
+    const fb = first.filter((p) => num(p.stake) > 0);
+    $("#picksum").innerHTML = `
+      <div class="sumrow"><div><b>${bets.length}</b>bets placed</div><div><b>$${Math.round(bets.reduce((a, p) => a + num(p.stake), 0)).toLocaleString()}</b>paper money bet</div><div><b>${open.length}</b>still pending</div><div><b>${since.length - bets.length}</b>tracked only ($0)</div></div>
+      <p class="blurb"><b>Bets</b> got paper money from the $500 bankroll. <b>Tracked only</b> means the model liked it (15+ points better than Kalshi's price) but no money went in, because the bankroll was tied up or a per-game/per-player limit was hit; they're still scored at $15 so we learn from them.${first.length ? ` Counts above start with the $500 bankroll; the ${first.length.toLocaleString()} first-night picks before it (${fb.length} with money, looser settings) are marked "first night".` : ""}</p>`;
     $("#tape").innerHTML = rows.length ? rows.map(pickRow).join("")
-      : `<li class="empty"><h3>No picks yet</h3><p>They show up here the moment the scanner flags one during a game.</p></li>`;
+      : `<li class="empty"><h3>Nothing here yet</h3><p>${pickKind === "bets" ? "Bets show up the moment the scanner puts paper money on a pick." : "Picks show up the moment the scanner flags one during a game."}</p></li>`;
   } catch (e) { $("#tape").innerHTML = errorBox(e); }
 }
 
