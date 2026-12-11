@@ -317,6 +317,15 @@ table.ledger { width: 100%; border-collapse: collapse; font-size: 14px; margin: 
 .ledger td .sub .tm { color: var(--ink-2); font-weight: 600; margin: 0; }
 .ledger tr.open td { background: var(--gold-wash); }
 @media (max-width: 640px) { .bankhead { grid-template-columns: repeat(2, minmax(0, 1fr)); } .bankhead .main { grid-column: 1 / -1; } .ledger .hide-sm { display: none; } }
+/* pregame */
+.pre-bets { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 12px; margin: 10px 0 26px; }
+.pre-bet { background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--radius); padding: 14px 16px; }
+.pre-bet h3 { margin: 0 0 2px; font-size: 18px; }
+.pre-bet .ln { font-size: 15px; margin: 8px 0; }
+.pre-bet ul { margin: 8px 0 0; padding-left: 18px; color: var(--ink-2); font-size: 13.5px; line-height: 1.45; }
+.pre-bet .nums { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; color: var(--ink-3); }
+.pre-bet .nums b { color: var(--ink); font-size: 15px; }
+.pre-bet .out { margin-top: 10px; font-weight: 650; }
 .side { display: inline-block; font-size: 11.5px; font-weight: 750; padding: 1px 7px; border-radius: 5px; margin-right: 6px; vertical-align: 2px; letter-spacing: .03em; }
 .side.yes { background: var(--buy-wash); color: var(--buy); }
 .side.no { background: var(--sell-wash); color: var(--sell); }
@@ -396,6 +405,7 @@ table.pl { width: 100%; border-collapse: collapse; font-size: 14.5px; margin: 6p
     <a href="#/live" data-view="live">Live</a>
     <a href="#/picks" data-view="picks">Picks <span class="n" id="picksN"></span></a>
     <a href="#/players" data-view="players">Players</a>
+    <a href="#/pre" data-view="pre">Pregame</a>
     <a href="#/bank" data-view="bank">Bankroll</a>
     <a href="#/score" data-view="score">Scorecard</a>
     <a class="out" href="./">Insider Tape →</a>
@@ -897,6 +907,75 @@ async function renderNflPlayer(key) {
   } catch (err) { main.innerHTML = errorBox(err); }
 }
 
+// ---------- NFL pregame ----------
+const PRE_LABEL = { td: "anytime TD", recyds: "rec yds", rec: "catches", ryds: "rush yds", pyds: "pass yds", rryds: "rush+rec yds" };
+const PRE_START = 500;
+const etTime = (k) => { if (!k) return ""; const d = new Date(k.replace(" ", "T") + ":00-05:00");
+  return d.toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" }); };
+async function renderPregame() {
+  const main = $("#main");
+  main.innerHTML = skeleton(6);
+  try {
+    const [rows, proj, meta] = await Promise.all([
+      rest("props_pregame_results?select=*&order=ts.desc&limit=5000"),
+      rest("props_pregame_proj?select=name,pos,team,opp,kickoff_et,implied,spread,td_prob,mu,role,week,season&order=td_prob.desc.nullslast&limit=400"),
+      rest("props_pregame_meta?select=*&order=season.desc,week.desc&limit=1").catch(() => []),
+    ]);
+    const bets = rows.filter((r) => num(r.stake) > 0);
+    const settled = bets.filter((r) => r.result != null), open = bets.filter((r) => r.result == null);
+    const pnl = settled.reduce((a, r) => a + num(r.pnl), 0), inPlay = open.reduce((a, r) => a + num(r.stake), 0);
+    const bank = PRE_START + pnl, w = settled.filter((r) => r.won).length, l = settled.filter((r) => r.won === false).length;
+    const wk = meta[0] ? meta[0].week : proj[0]?.week;
+    let h = `<section class="bankhead">
+      <div class="main"><b class="${pcls(pnl)}">$${bank.toFixed(2)}</b>Pregame bankroll · ${pnl >= 0 ? "up" : "down"} ${usd(Math.abs(pnl), false)} from $${PRE_START}${inPlay ? ` · $${inPlay.toFixed(0)} riding` : ""}</div>
+      <div><b>${settled.length ? `${w}–${l}` : "—"}</b>won–lost${open.length ? ` · ${open.length} open` : ""}</div>
+      <div><b>${rows.length}</b>Kalshi props priced</div>
+      <div><b>${wk ?? "—"}</b>NFL week</div></section>
+      <p class="rules">Its own paper bankroll, separate from the live bot. Every morning it reads Kalshi's prices for games starting within 10 hours and bets only when the model <b>really</b> loves it: a 5¢+ edge after fees using half model / half Kalshi, the model alone beating the price by 10+ points, a steady role, and a tight market. One bet per player, two per game, eight per slate, $25 max, never more than half the bankroll at once. Players on the injury report (even Questionable) are skipped.</p>`;
+
+    // bets
+    const card = (r) => {
+      const res = r.result == null ? `<div class="out" style="color:var(--gold)">Pending · kicks off ${etTime(r.kickoff_et)}</div>`
+        : r.result === "scalar" ? `<div class="out">Fair price · ${usd(r.pnl)}</div>`
+        : `<div class="out ${r.won ? "pos" : "neg"}">${r.won ? "Won" : "Lost"} ${usd(r.pnl)}${r.final != null ? ` · finished with ${r.final}` : ""}</div>`;
+      return `<article class="pre-bet"><h3>${esc(r.player)}</h3><div class="sub">${esc(r.team)} vs ${esc(r.opp)} · ${etTime(r.kickoff_et)}</div>
+        <div class="ln"><span class="side ${r.side}">${r.side.toUpperCase()}</span>${num(r.line)}+ ${PRE_LABEL[r.stat] || r.stat}</div>
+        <div class="nums"><span>Paid <b>${cents(r.ask)}</b></span><span>Model <b>${Math.round(num(r.model_prob) * 100)}%</b></span><span>Edge <b>${(num(r.edge) * 100).toFixed(1)}¢</b></span><span>Stake <b>$${Math.round(num(r.stake))}</b></span></div>
+        <ul>${(r.reasons || []).map((x) => `<li>${esc(x)}</li>`).join("")}</ul>${res}</article>`;
+    };
+    h += `<h2 class="sec">Bets <span>${bets.length ? `${bets.length} so far` : "none yet"}</span></h2>`;
+    h += bets.length ? `<div class="pre-bets">${bets.map(card).join("")}</div>`
+      : `<div class="empty"><h3>No pregame bets yet</h3><p>The bot checks Kalshi each morning at 9 for games starting within 10 hours. Most days it should pass on everything — it only bets when the model really loves one.</p></div>`;
+
+    // model vs Kalshi on everything it priced (the real test)
+    const done = rows.filter((r) => r.result === "yes" || r.result === "no");
+    if (done.length >= 10) {
+      let bm = 0, bk = 0;
+      for (const r of done) {
+        const y = r.result === r.side ? 1 : 0, kal = (num(r.ask) + num(r.bid)) / 2;
+        bm += (num(r.model_prob) - y) ** 2; bk += (kal - y) ** 2;
+      }
+      bm /= done.length; bk /= done.length;
+      h += `<h2 class="sec">Model vs Kalshi <span>every settled prop it priced, bet or not</span></h2>
+        <p class="blurb">Average squared miss (lower = better): model <b>${bm.toFixed(3)}</b> · Kalshi <b>${bk.toFixed(3)}</b> over ${done.length} props. ${bm < bk ? "The model has been sharper than Kalshi so far." : "Kalshi has been sharper so far — which is why bets need a big gap, and why the bet math leans half on Kalshi's price."}</p>`;
+    }
+
+    // closest calls
+    const near = rows.filter((r) => num(r.stake) === 0 && /^pass: (edge|model)/.test(r.decision || "")).sort((a, b) => num(b.edge) - num(a.edge)).slice(0, 8);
+    if (near.length) h += `<h2 class="sec">Closest passes <span>what it looked at and didn't love enough</span></h2>
+      <table class="ledger"><thead><tr><th>Player</th><th></th><th class="r">Price</th><th class="r">Model</th><th class="r hide-sm">Why not</th></tr></thead><tbody>
+      ${near.map((r) => `<tr><td><b>${esc(r.player)}</b><div class="sub">${esc(r.team)} vs ${esc(r.opp)}</div></td><td><span class="side ${r.side}">${r.side.toUpperCase()}</span>${num(r.line)}+ ${PRE_LABEL[r.stat] || r.stat}</td><td class="r">${cents(r.ask)}</td><td class="r">${Math.round(num(r.model_prob) * 100)}%</td><td class="r hide-sm sub">${esc((r.decision || "").replace(/^pass: /, ""))}</td></tr>`).join("")}</tbody></table>`;
+
+    // model board: anytime TD
+    const td = proj.filter((p) => p.td_prob != null).slice(0, 20);
+    if (td.length) h += `<h2 class="sec">Model's anytime-TD board <span>week ${wk} · before injuries and prices</span></h2>
+      <table class="hist"><thead><tr><th>Player</th><th class="r">TD chance</th><th class="r hide-sm">Inside-10 car</th><th class="r hide-sm">RZ tgt</th><th class="r">Team pts</th></tr></thead><tbody>
+      ${td.map((p) => `<tr><td><b>${esc(p.name)}</b> <span class="sub">${esc(p.pos)} · ${esc(p.team)} vs ${esc(p.opp)}</span></td><td class="r"><b>${Math.round(num(p.td_prob) * 100)}%</b></td><td class="r hide-sm">${f1(p.role?.i10_car)}</td><td class="r hide-sm">${f1(p.role?.rz_tgt)}</td><td class="r">${f1(p.implied)}</td></tr>`).join("")}</tbody></table>
+      <p class="blurb">What the model runs on: ${esc(meta[0]?.notes?.uses || "role + implied team points")}. Left out on purpose: ${esc(meta[0]?.notes?.left_out || "opponent defense stats")}.</p>`;
+    main.innerHTML = h;
+  } catch (e) { main.innerHTML = errorBox(e); }
+}
+
 // ---------- bankroll ----------
 const BANK_START = 500;
 const nightOf = (ts) => new Date(ts).toLocaleDateString("en-US", { timeZone: "America/Los_Angeles", weekday: "short", month: "short", day: "numeric" });
@@ -1024,9 +1103,9 @@ function route() {
   if (!view) { location.hash = `#/${store.get("props.last", "live")}`; return; }
   document.querySelectorAll("nav.views a[data-view]").forEach((a) => a.dataset.view === view ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
   window.scrollTo(0, 0);
-  if (!["live", "picks", "players", "bank", "score"].includes(view)) { location.hash = "#/live"; return; }
+  if (!["live", "picks", "players", "pre", "bank", "score"].includes(view)) { location.hash = "#/live"; return; }
   store.set("props.last", view);
-  ({ live: renderLive, picks: renderPicks, players: renderPlayers, bank: renderBank, score: renderScore })[view]();
+  ({ live: renderLive, picks: renderPicks, players: renderPlayers, pre: renderPregame, bank: renderBank, score: renderScore })[view]();
   if (view === "live") timer = setInterval(() => { if (!document.hidden) { renderLive(true); renderPulse(); } }, 15000);
 }
 window.addEventListener("hashchange", route);
