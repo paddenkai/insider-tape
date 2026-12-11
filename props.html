@@ -313,6 +313,7 @@ table.ledger { width: 100%; border-collapse: collapse; font-size: 14px; margin: 
 .ledger th:first-child, .ledger td:first-child, .ledger th:nth-child(2), .ledger td:nth-child(2) { text-align: left; }
 .ledger td .sub { color: var(--ink-3); font-size: 12.5px; }
 .ledger td .sub b { color: var(--ink-2); font-weight: 650; }
+.ledger td .sub b.pos { color: var(--buy); } .ledger td .sub b.neg { color: var(--sell); }
 .ledger td .sub .tm { color: var(--ink-2); font-weight: 600; margin: 0; }
 .ledger tr.open td { background: var(--gold-wash); }
 @media (max-width: 640px) { .bankhead { grid-template-columns: repeat(2, minmax(0, 1fr)); } .bankhead .main { grid-column: 1 / -1; } .ledger .hide-sm { display: none; } }
@@ -827,6 +828,16 @@ async function renderBank() {
     const settled = rows.filter((p) => p.result != null).sort((a, b) => new Date(a.settled_at || a.ts) - new Date(b.settled_at || b.ts));
     const open = rows.filter((p) => p.result == null);
     const info = await slipInfo(rows);
+    const live = new Map();
+    if (open.length) {
+      const tks = [...new Set(open.map((p) => p.ticker))].map((t) => `"${encodeURIComponent(t)}"`).join(",");
+      (await rest(`props_board?select=ticker,current&ticker=in.(${tks})`).catch(() => [])).forEach((b) => live.set(b.ticker, b.current));
+    }
+    const fmtN = (v) => (Number.isInteger(num(v)) ? String(num(v)) : num(v).toFixed(1));
+    const had = (p) => p.final != null
+      ? `<div class="sub">Finished with <b class="${p.won ? "pos" : "neg"}">${fmtN(p.final)}</b></div>`
+      : "";
+    const now = (p) => live.get(p.ticker) != null ? `<div class="sub">Has <b>${fmtN(live.get(p.ticker))}</b> now</div>` : "";
     let bank = BANK_START;
     const after = new Map(), points = [{ v: BANK_START }];
     for (const p of settled) { bank += num(p.pnl); after.set(p.ticker + p.side, bank); points.push({ v: bank }); }
@@ -863,13 +874,13 @@ async function renderBank() {
     if (open.length) {
       h += `<h2 class="sec">Riding now <span>$${inPlay.toFixed(0)} on ${open.length} bet${open.length > 1 ? "s" : ""}</span></h2>
       <table class="ledger"><thead><tr><th>Bet</th><th></th><th class="r">Price</th><th class="r">Stake</th><th class="r">Pays if it wins</th></tr></thead><tbody>
-      ${open.slice().reverse().map((p) => `<tr class="open"><td><b>${esc(p.player)}</b><div class="sub">${info(p)}</div><div class="sub">${nightOf(p.ts)} · ${when(p.ts).split(", ").pop()}</div></td><td><span class="side ${p.side}">${p.side.toUpperCase()}</span>${p.line}+ ${statLabel(p.stat)}</td><td class="r">${cents(p.ask)}</td><td class="r">$${Math.round(p.stake)}</td><td class="r pos">+${usd(payout(p), false)}</td></tr>`).join("")}</tbody></table>`;
+      ${open.slice().reverse().map((p) => `<tr class="open"><td><b>${esc(p.player)}</b><div class="sub">${info(p)}</div><div class="sub">${nightOf(p.ts)} · ${when(p.ts).split(", ").pop()}</div></td><td><span class="side ${p.side}">${p.side.toUpperCase()}</span>${p.line}+ ${statLabel(p.stat)}${now(p)}</td><td class="r">${cents(p.ask)}</td><td class="r">$${Math.round(p.stake)}</td><td class="r pos">+${usd(payout(p), false)}</td></tr>`).join("")}</tbody></table>`;
     }
 
     // ledger
     h += `<h2 class="sec">Every settled bet <span>newest first</span></h2>
       <table class="ledger"><thead><tr><th>Bet</th><th></th><th class="r hide-sm">Price</th><th class="r">Stake</th><th class="r">Result</th><th class="r">Bankroll</th></tr></thead><tbody>
-      ${settled.slice().reverse().map((p) => `<tr><td><b>${esc(p.player)}</b><div class="sub">${info(p)}</div><div class="sub">${nightOf(p.ts)}</div></td><td><span class="side ${p.side}">${p.side.toUpperCase()}</span>${p.line}+ ${statLabel(p.stat)}</td><td class="r hide-sm">${cents(p.ask)}</td><td class="r">$${Math.round(p.stake)}</td><td class="r ${pcls(num(p.pnl))}" style="white-space:nowrap"><span class="hide-sm">${p.won ? "Won " : "Lost "}</span>${usd(p.pnl)}</td><td class="r">$${after.get(p.ticker + p.side).toFixed(0)}</td></tr>`).join("") || `<tr><td colspan="6">Nothing settled yet.</td></tr>`}</tbody></table>`;
+      ${settled.slice().reverse().map((p) => `<tr><td><b>${esc(p.player)}</b><div class="sub">${info(p)}</div><div class="sub">${nightOf(p.ts)}</div></td><td><span class="side ${p.side}">${p.side.toUpperCase()}</span>${p.line}+ ${statLabel(p.stat)}${had(p)}</td><td class="r hide-sm">${cents(p.ask)}</td><td class="r">$${Math.round(p.stake)}</td><td class="r ${pcls(num(p.pnl))}" style="white-space:nowrap"><span class="hide-sm">${p.won ? "Won " : "Lost "}</span>${usd(p.pnl)}</td><td class="r">$${after.get(p.ticker + p.side).toFixed(0)}</td></tr>`).join("") || `<tr><td colspan="6">Nothing settled yet.</td></tr>`}</tbody></table>`;
     main.innerHTML = h;
   } catch (e) { main.innerHTML = errorBox(e); }
 }
