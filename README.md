@@ -107,3 +107,11 @@ The scanner also keeps an ESPN play-by-play history on the Mac (`pbp_history.py`
 - **Buy campaigns** (`insider_buy_events`): one row per officer/director buying a stock, with their follow-up buys within 30 days folded in. Rebuilt hourly by `insider_build_events()`.
 - **Scoring**: bot `?mode=track` (cron `insider-track`, every 3 min, 60 stocks per run) fills 1/3/6-month returns vs SPY using 2 years of Yahoo daily prices.
 - **`insider_track` view**: per insider — buys scored, median 3-month return vs S&P, hit rate (share that beat the S&P), tier: `proven` (3+ buys, 60%+ hits, median > +2%), `poor` (3+ buys, ≤34% hits, median < −2%), else `unproven`.
+
+## Hit list and tighter rules (Dec 11, 2026)
+
+A 2-year backtest (about 13,000 insider buying campaigns since Dec 2024, scored 3 months out against the S&P 500) found that the typical insider buy lagged the market by about 3%. The one group that beat it in both 2025 and 2026: stocks over $20 bought by an insider with 2+ earlier buys on record.
+
+- `insider_track` view: per-insider record. Proven means 2+ scored buys that beat the S&P at least 60% of the time; poor means 34% or less.
+- `insider_hitlist_recent` view: buys in the last 45 days by insiders with 2+ scored buys. Powers the **Hit list** tab.
+- Bot (v9): only buys stocks at $20+ from insiders with 2+ scored buys. Proven insiders go first, get a 1.5x position and a phone alert. At most 2 new buys a day, and it keeps 30% of the account in cash. Officer/director buys from $25K now count. `?mode=preview` lists what it would consider, with records.

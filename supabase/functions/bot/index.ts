@@ -13,7 +13,7 @@ const json = (b: unknown, status = 200) =>
 
 const EXEC = /^(CEO|CFO|COO|President|Chair)$|chief executive|chief financial|chief operating|president|chair/i;
 const EXEC_MIN = 250_000;
-const INSIDER_MIN = 100_000;
+const INSIDER_MIN = 25_000; // small buys by repeat insiders did best in the 2-year backtest
 const CLUSTER_WINDOW = 30;
 const STREAK_DAYS = 5;
 const STREAK_MIN = 100_000;
@@ -391,7 +391,8 @@ function strength(s: any): number {
   const people = s.kind === "cluster" && s.insiders >= 3 ? 0.5 : 0;
   const g = Number(s.stake_growth);
   const stake = g >= 1 ? 0.5 : g >= 0.1 ? 0.25 : 0;
-  return Math.round(((base[s.kind] ?? 1) + size + people + stake) * 100) / 100;
+  const rec = s.record === "proven" ? 1 : s.record === "poor" ? -0.5 : 0;
+  return Math.round(((base[s.kind] ?? 1) + size + people + stake + rec) * 100) / 100;
 }
 
 // ---------- phone alerts (ntfy.sh) ----------
@@ -413,6 +414,53 @@ async function secret(name: string): Promise<string | null> {
 // ---------- trade ----------
 const usdShort = (v: number) => v >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : `$${Math.round(v / 1e3)}K`;
 const slip = (price: number) => (price >= 5 ? 0.002 : 0.01); // spread/impact estimate, each way
+
+// ---------- track records: how each insider's past buys did vs the S&P over 3 months ----------
+type Rec = { tier: "proven" | "poor" | "mixed" | "new"; n: number; wins: number; name: string };
+async function records(signals: any[]): Promise<Map<number, Rec>> {
+  const out = new Map<number, Rec>();
+  const accs = [...new Set(signals.flatMap((s) => s.accessions ?? []))];
+  const ownersByAcc = new Map<string, Set<number>>();
+  for (let i = 0; i < accs.length; i += 200) {
+    const { data } = await db.from("insider_trades").select("accession,owner_cik").in("accession", accs.slice(i, i + 200)).eq("code", "P");
+    for (const r of data ?? []) { const m = ownersByAcc.get(r.accession) ?? new Set(); m.add(Number(r.owner_cik)); ownersByAcc.set(r.accession, m); }
+  }
+  const ciks = [...new Set([...ownersByAcc.values()].flatMap((m) => [...m]))];
+  const stats = new Map<number, { n: number; wins: number; name: string }>();
+  for (let i = 0; i < ciks.length; i += 200) {
+    const { data } = await db.from("insider_buy_events").select("owner_cik,owner_name,ret_63d,spy_63d")
+      .in("owner_cik", ciks.slice(i, i + 200)).not("ret_63d", "is", null).not("spy_63d", "is", null);
+    for (const r of data ?? []) {
+      const k = Number(r.owner_cik); const st = stats.get(k) ?? { n: 0, wins: 0, name: r.owner_name };
+      st.n++; if (Number(r.ret_63d) - Number(r.spy_63d) > 0) st.wins++; stats.set(k, st);
+    }
+  }
+  const order = { proven: 3, mixed: 2, poor: 1, new: 0 };
+  for (const s of signals) {
+    let best: Rec = { tier: "new", n: 0, wins: 0, name: "" };
+    for (const a of s.accessions ?? []) for (const c of ownersByAcc.get(a) ?? []) {
+      const st = stats.get(c); if (!st) continue;
+      const hit = st.wins / st.n;
+      const tier: Rec["tier"] = st.n < 2 ? "new" : hit >= 0.6 ? "proven" : hit <= 0.34 ? "poor" : "mixed";
+      const r = { tier, ...st };
+      if (order[r.tier] > order[best.tier] || (r.tier === best.tier && r.n > best.n)) best = r;
+    }
+    out.set(s.id, best);
+  }
+  return out;
+}
+
+// What the bot would look at next, with each insider's record (no trades)
+async function preview() {
+  const { data: acct } = await db.from("bot_account").select("*").single();
+  const fresh = new Date(Date.now() - 4 * 864e5).toISOString();
+  const { data: cands } = await db.from("bot_signals").select("*")
+    .in("kind", acct.kinds).gte("filed_at", fresh).gte("value", acct.min_value);
+  const recs = await records(cands ?? []);
+  return (cands ?? []).map((s: any) => ({ ticker: s.ticker, kind: s.kind, value: Math.round(s.value), ...recs.get(s.id) }))
+    .filter((x: any) => x.n >= Number(acct.min_record ?? 2))
+    .sort((a: any, b: any) => (b.wins / b.n) - (a.wins / a.n));
+}
 
 async function trade() {
   const { data: acct } = await db.from("bot_account").select("*").single();
@@ -475,16 +523,34 @@ async function trade() {
     const { data: everTraded } = await db.from("bot_positions").select("signal_id");
     const used = new Set((everTraded ?? []).map((p: any) => p.signal_id));
     const fresh = new Date(Date.now() - 4 * 864e5).toISOString();
-    const { data: cands } = await db.from("bot_signals").select("*")
+    const { data: cands0 } = await db.from("bot_signals").select("*")
       .in("kind", acct.kinds).gte("filed_at", fresh).gte("filed_at", acct.started_at).gte("value", acct.min_value)
       .order("insiders", { ascending: false }).order("value", { ascending: false });
-    // clusters first, then exec buys
-    const rank: Record<string, number> = { cluster: 0, streak: 1, exec_buy: 2, insider_buy: 3 };
-    for (const s of (cands ?? []).sort((a: any, b: any) => rank[a.kind] - rank[b.kind])) {
-      if (used.has(s.id) || held.has(s.ticker)) continue;
+    const cands = (cands0 ?? []).filter((s: any) => !used.has(s.id) && !held.has(s.ticker));
+    // Track record decides the order: insiders whose past buys beat the S&P go first, then by signal strength
+    const recs = await records(cands);
+    const tierRank: Record<string, number> = { proven: 0, mixed: 1, poor: 2, new: 3 };
+    for (const s of cands) {
+      const r = recs.get(s.id)!;
+      if (s.record !== r.tier) await db.from("bot_signals").update({ record: r.tier }).eq("id", s.id);
+      s.record = r.tier;
+    }
+    cands.sort((a: any, b: any) => tierRank[a.record] - tierRank[b.record] || strength(b) - strength(a));
+    // Pacing: a few new buys per day, and keep a cash cushion
+    const { data: todays } = await db.from("bot_positions").select("opened_at").gte("opened_at", new Date(Date.now() - 864e5).toISOString());
+    let boughtToday = (todays ?? []).filter((p: any) => etDate(p.opened_at) === today).length;
+    const equityNow = cash + openList.reduce((a: number, p: any) => a + Number(p.shares ?? 0) * Number(p.last_price ?? 0), 0);
+    const reserve = equityNow * Number(acct.cash_reserve ?? 0);
+    for (const s of cands) {
+      if (held.has(s.ticker)) continue;
+      const r = recs.get(s.id)!;
+      const recText = r.n ? `${r.name}'s past buys beat the S&P ${r.wins} of ${r.n} times` : "no scored past buys";
+      if (r.n < Number(acct.min_record ?? 2)) { await skip(s, "norecord", `Skipped ${s.ticker}: insider has no track record yet (${recText}; need ${acct.min_record}).`); continue; }
+      if (boughtToday >= Number(acct.max_new_per_day ?? 99)) { await skip(s, "daily", `Skipped ${s.ticker}: already made ${boughtToday} new buys today.`); continue; }
       used.add(s.id);
       if (held.size >= acct.max_positions) { await skip(s, "full", `Skipped ${s.ticker}: already holding ${acct.max_positions} positions.`); continue; }
-      if (cash < Number(acct.position_size)) { await skip(s, "cash", `Skipped ${s.ticker}: not enough cash.`); continue; }
+      const size = Number(acct.position_size) * (r.tier === "proven" ? Number(acct.proven_size_mult ?? 1) : 1);
+      if (cash - size < reserve) { await skip(s, "cash", `Skipped ${s.ticker}: buying would dip into the ${Math.round(Number(acct.cash_reserve) * 100)}% cash cushion.`); continue; }
       const b = await yahoo(s.ticker);
       const price = b?.last;
       if (!price) { await skip(s, "noprice", `Skipped ${s.ticker}: no US price available.`); continue; }
@@ -535,19 +601,20 @@ async function trade() {
         }
       }
       const fill = price * (1 + slip(price));
-      const shares = Number(acct.position_size) / fill;
+      const shares = size / fill;
       const cost = shares * fill;
       cash -= cost;
       held.add(s.ticker);
       const { error } = await db.from("bot_positions").insert({
         signal_id: s.id, ticker: s.ticker, entry_price: fill, shares, cost,
         stop_price: fill * (1 - Number(acct.stop_pct)), exit_after: addTradingDays(today, acct.hold_days),
-        reason: s.detail, last_price: price, last_checked: new Date().toISOString(), industry, strength: power,
+        reason: `${s.detail}. ${recText}`, last_price: price, last_checked: new Date().toISOString(), industry, strength: power, record: r.tier,
       });
       if (error) throw error;
-      openList.push({ ticker: s.ticker, industry, strength: power });
-      await log("buy", `Bought $${cost.toFixed(0)} of ${s.ticker} at $${fill.toFixed(2)}. ${s.detail}.`, s.ticker);
-      await notify(`Bot bought ${s.ticker}`, `${s.detail}. $${cost.toFixed(0)} at $${fill.toFixed(2)}${industry ? ` (${industry})` : ""}.`);
+      boughtToday++;
+      openList.push({ ticker: s.ticker, industry, strength: power, shares, last_price: price });
+      await log("buy", `Bought $${cost.toFixed(0)} of ${s.ticker} at $${fill.toFixed(2)}. ${s.detail}. ${recText}.`, s.ticker);
+      await notify(`${r.tier === "proven" ? "Proven insider: bot" : "Bot"} bought ${s.ticker}`, `${s.detail}. ${recText}. $${cost.toFixed(0)} at $${fill.toFixed(2)}${industry ? ` (${industry})` : ""}.`, r.tier === "proven" ? "star" : "chart_with_upwards_trend");
       actions.push(`buy ${s.ticker}`);
     }
   }
@@ -574,6 +641,7 @@ Deno.serve(async (req) => {
     SEC_UA = (await secret("sec_user_agent")) ?? SEC_UA;
     const out: Record<string, unknown> = { mode };
     if (mode === "ping") { await notify("Insider Tape alerts are on", "You'll get a note like this whenever the paper bot buys or sells."); return json(out); }
+    if (mode === "preview") { out.preview = await preview(); return json(out); }
     if (mode === "track") { out.track = await track(Number(params.get("tickers") ?? 40)); return json(out); }
     if (mode === "scan" || mode === "run") out.scan = await scan(Number(params.get("days") ?? 3));
     if (mode === "score" || mode === "run") out.score = await score(Number(params.get("limit") ?? 120));

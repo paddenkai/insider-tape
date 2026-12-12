@@ -117,6 +117,9 @@ nav.views a .n { color: var(--ink-3); font-weight: 450; margin-left: 4px; }
 }
 .tag.plan { background: var(--rule); }
 .tag.first { background: var(--gold-wash); color: var(--gold); }
+.tag.proven { background: var(--buy-wash); color: var(--buy); }
+.tag.poor { background: var(--sell-wash); color: var(--sell); }
+.tag.low { background: var(--rule); color: var(--ink-2); }
 .amt { text-align: right; }
 .amt .v { font-weight: 760; font-size: 18px; font-stretch: 110%; }
 .amt .when { color: var(--ink-3); font-size: 12.5px; margin-top: 2px; }
@@ -257,6 +260,7 @@ footer a { color: var(--ink-2); }
     <a href="#/clusters" data-view="clusters">Clusters</a>
     <a href="#/sells" data-view="sells">Sells</a>
     <a href="#/watch" data-view="watch">Watchlist <span class="n" id="watchN"></span></a>
+    <a href="#/hits" data-view="hits">Hit list</a>
     <a href="#/bot" data-view="bot">Bot</a>
     <a href="props.html">Props</a>
   </nav>
@@ -476,6 +480,49 @@ async function renderClusters() {
   } catch (e) { $("#tape").outerHTML = errorBox(e); }
 }
 
+// ---------- hit list: insiders with a track record ----------
+const hitPrefs = { tier: "proven", ...store.get("tape.hits", {}) };
+const pctS = (v) => v == null ? "—" : `${v >= 0 ? "+" : "−"}${Math.abs(v * 100).toFixed(1)}%`;
+const record = (r) => `beat the S&amp;P ${Math.round(r.hit_rate * r.buys)} of ${r.buys} times`;
+async function renderHits() {
+  const main = $("#main");
+  main.innerHTML = `<p class="blurb">Insiders scored on every open-market buy since Dec 2024: did the stock beat the S&amp;P 500 over the next 3 months? Proven means they beat it on at least 60% of 2 or more buys. In our 2-year test, repeat buyers of stocks over $20 were the only group that beat the market, so that's what the bot follows.</p>
+    <h2 class="sec">Bought in the last 45 days <span>By insiders with 2+ scored buys</span></h2>
+    <ul class="tape" id="recent">${skeleton(4)}</ul>
+    <h2 class="sec">Track records <span id="trackNote"></span></h2>
+    <div class="controls"><div class="seg" role="group" aria-label="Track record">${[["proven", "Proven"], ["unproven", "Mixed"], ["poor", "Poor"]].map(([v, l]) =>
+      `<button type="button" data-tier="${v}" aria-pressed="${hitPrefs.tier === v}">${l}</button>`).join("")}</div></div>
+    <ul class="tape" id="track">${skeleton(6)}</ul>`;
+  main.querySelectorAll("[data-tier]").forEach((b) => b.onclick = () => { hitPrefs.tier = b.dataset.tier; store.set("tape.hits", hitPrefs); renderHits(); });
+  const tierOrder = { proven: 0, unproven: 1, poor: 2 };
+  rest("insider_hitlist_recent?select=*&order=filed_at.desc&limit=300").then((rows) => {
+    rows.sort((a, b) => tierOrder[a.tier] - tierOrder[b.tier] || (b.entry_price >= 20) - (a.entry_price >= 20) || new Date(b.filed_at) - new Date(a.filed_at));
+    const el = $("#recent");
+    if (!rows.length) { el.outerHTML = `<div class="empty"><h3>No repeat buyers lately</h3><p>None of the insiders with a track record have bought in the last 45 days.</p></div>`; return; }
+    el.innerHTML = rows.slice(0, 40).map((r) => {
+      const tag = r.tier === "proven" ? `<span class="tag proven">Proven</span>` : r.tier === "poor" ? `<span class="tag poor">Poor record</span>` : `<span class="tag low">Mixed record</span>`;
+      const cheap = r.entry_price != null && r.entry_price < 20 ? `<span class="tag low" title="Buys of stocks under $20 lagged the market in our test">Under $20</span>` : "";
+      return `<li class="row buy">
+        <a class="tick" href="#/t/${encodeURIComponent(r.ticker)}">${esc(r.ticker)}<small>${esc(coName(r.issuer_name))}</small></a>
+        <div class="who"><div><span class="name">${esc(r.owner_name)}</span>, <span class="role">${esc(r.owner_title)}</span>${tag}${cheap}</div>
+          <div class="what">Past buys ${record(r)} · median ${pctS(r.med_ex_63d)} vs S&amp;P</div></div>
+        <div class="amt"><div class="v">${money(r.value)}</div><div class="meter" aria-hidden="true"><i style="width:${sizeScale(r.value)}%"></i></div>
+          <div class="when">Filed ${ago(r.filed_at)}</div></div></li>`;
+    }).join("");
+  }).catch((e) => { $("#recent").outerHTML = errorBox(e); });
+  try {
+    const order = hitPrefs.tier === "poor" ? "hit_rate.asc,buys.desc" : "hit_rate.desc,buys.desc";
+    const rows = await rest(`insider_track?select=*&tier=eq.${hitPrefs.tier}&buys=gte.2&order=${order}&limit=80`);
+    $("#trackNote").textContent = `${rows.length}${rows.length === 80 ? "+" : ""} insiders`;
+    $("#track").innerHTML = rows.map((r) => `<li class="row ${r.tier === "proven" ? "buy" : r.tier === "poor" ? "sell" : ""}">
+      <div class="tick">${r.stocks}<small>stock${r.stocks > 1 ? "s" : ""}</small></div>
+      <div class="who"><div><span class="name">${esc(r.owner_name)}</span>, <span class="role">${esc(r.latest_title)}</span></div>
+        <div class="what">${record(r)} · median ${pctS(r.med_ex_63d)} vs S&amp;P over 3 months</div></div>
+      <div class="amt"><div class="v">${money(r.total_bought)}</div><div class="when">Last buy ${ago(r.last_buy_at)}</div></div></li>`).join("")
+      || `<div class="empty"><h3>Nobody in this group yet</h3></div>`;
+  } catch (e) { $("#track").outerHTML = errorBox(e); }
+}
+
 // ---------- ticker page ----------
 const FORMS = {
   "10-K": "Annual report", "10-K/A": "Annual report (amended)", "10-Q": "Quarterly report", "8-K": "Current report",
@@ -647,7 +694,7 @@ async function renderBot() {
         <div class="sub"><span class="${chg >= 0 ? "up" : "down"}">${pct(chg)}</span> since ${new Date(acct.started_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}${acct.paused ? " · Paused" : ""}</div></div>
       <div class="facts"><div><b>${usd(acct.cash)}</b>Cash</div><div><b>${open.length}/${acct.max_positions}</b>Positions</div><div><b>${closed.length ? `${wins}/${closed.length}` : "—"}</b>Winners</div></div>
     </section>
-    <p class="rules">Buys ${usd(acct.position_size)} of each stock when ${acct.kinds.map((k) => ({ cluster: "cluster buys", streak: "buying streaks", exec_buy: "big CEO/CFO buys", insider_buy: "officer/director buys" })[k]).join(" or ")} worth ${money(acct.min_value)}+ get filed. Sells after ${acct.hold_days} trading days, at a ${Math.round(acct.stop_pct * 100)}% loss, or when 2+ insiders start selling. Skips stocks under $${acct.min_price}, stocks trading under ${money(acct.min_dollar_volume)} a day, stocks already up ${Math.round(acct.max_runup * 100)}%+ from what the insiders paid, filings made more than ${acct.max_filing_lag} days after the trades, clusters where one person put in over ${Math.round(acct.max_top_share * 100)}% of the money, and filings whose price doesn't match the market. Holds at most ${acct.max_per_industry} stocks per industry, swapping out the weakest when a clearly stronger signal comes along. Trades only while prices are live (no holidays), with a small cost added to each fill.</p>
+    <p class="rules">Buys only when an officer or director with a <a href="#/hits">track record</a> (${acct.min_record}+ past buys we've scored) buys ${money(acct.min_value)}+ of a stock over $${acct.min_price}. Insiders whose past buys beat the S&amp;P at least 60% of the time go first, get ${usd(acct.position_size * acct.proven_size_mult)} instead of ${usd(acct.position_size)}, and trigger a phone alert. At most ${acct.max_new_per_day} new buys a day, keeping ${Math.round(acct.cash_reserve * 100)}% of the account in cash. Sells after ${acct.hold_days} trading days, at a ${Math.round(acct.stop_pct * 100)}% loss, or when 2+ insiders start selling. Skips stocks trading under ${money(acct.min_dollar_volume)} a day, stocks already up ${Math.round(acct.max_runup * 100)}%+ from what the insiders paid, filings made more than ${acct.max_filing_lag} days after the trades, clusters where one person put in over ${Math.round(acct.max_top_share * 100)}% of the money, and filings whose price doesn't match the market. Holds at most ${acct.max_per_industry} stocks per industry, swapping out the weakest when a clearly stronger signal comes along. Trades only while prices are live (no holidays), with a small cost added to each fill.</p>
     ${equityChart(equity)}`;
 
     h += `<h2 class="sec">Open positions <span>${open.length ? usd(holdings) + " invested" : ""}</span></h2>`;
@@ -748,8 +795,9 @@ function route() {
   window.scrollTo(0, 0);
   if (view === "t" && arg) return renderTicker(decodeURIComponent(arg));
   document.title = "Insider Tape";
-  if (["buys", "sells", "watch", "clusters", "bot"].includes(view)) store.set("tape.last", view);
+  if (["buys", "sells", "watch", "clusters", "hits", "bot"].includes(view)) store.set("tape.last", view);
   if (view === "clusters") return renderClusters();
+  if (view === "hits") return renderHits();
   if (view === "bot") return renderBot();
   if (["buys", "sells", "watch"].includes(view)) return renderFeed(view);
   location.hash = "#/buys";
