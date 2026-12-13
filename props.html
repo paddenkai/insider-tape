@@ -317,6 +317,26 @@ table.ledger { width: 100%; border-collapse: collapse; font-size: 14px; margin: 
 .ledger td .sub .tm { color: var(--ink-2); font-weight: 600; margin: 0; }
 .ledger tr.open td { background: var(--gold-wash); }
 @media (max-width: 640px) { .bankhead { grid-template-columns: repeat(2, minmax(0, 1fr)); } .bankhead .main { grid-column: 1 / -1; } .ledger .hide-sm { display: none; } }
+/* model report charts */
+.dbars { margin: 12px 0 4px; display: grid; gap: 6px; }
+.dbar { display: grid; grid-template-columns: minmax(96px, 30%) 1fr 1fr; align-items: center; gap: 0; }
+.dbar .lab { font-size: 14px; color: var(--ink); padding-right: 12px; text-align: right; line-height: 1.15; }
+.dbar .lab span { display: block; font-size: 11.5px; color: var(--ink-3); }
+.dbar .neg, .dbar .pos { position: relative; height: 26px; display: flex; align-items: center; }
+.dbar .neg { justify-content: flex-end; border-right: 1px solid var(--ink-3); }
+.dbar .pos { justify-content: flex-start; }
+.dbar i { display: block; height: 18px; }
+.dbar .pos i { border-radius: 0 4px 4px 0; background: var(--buy); }
+.dbar .neg i { border-radius: 4px 0 0 4px; background: var(--sell); }
+.dbar i.faint { opacity: .45; }
+.dbar b { font-size: 12.5px; font-weight: 650; color: var(--ink); white-space: nowrap; padding: 0 6px; }
+.dbar .neg b { order: -1; }
+.dbar b.in { position: absolute; color: #fff; }
+.dbar .pos b.in { left: 4px; } .dbar .neg b.in { right: 4px; }
+.chart.rep svg { width: 100%; height: auto; display: block; }
+.chart.rep.cal { max-width: 420px; }
+details.tbl { margin: 2px 0 18px; }
+details.tbl summary { cursor: pointer; color: var(--ink-3); font-size: 13px; padding: 4px 0; }
 /* pregame */
 .take { display: flex; gap: 8px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
 .take .amt { display: flex; align-items: center; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper, var(--sheet)); padding: 0 8px; }
@@ -682,6 +702,54 @@ function splitTable(title, rows, keyFn, order, field = "pnl_flat") {
     return `<tr class="b"><td class="k">${esc(k)}</td><td class="r">${n}</td><td class="r">${Math.round(w / n * 100)}%</td><td class="r hide-sm">${Math.round(avgAsk * 100)}¢</td><td class="r ${pcls(pnl)}">${usd(pnl)}</td></tr>`;
   }).join("");
 }
+
+// ---------- report charts (inline SVG; text stays in ink tokens, color only on marks) ----------
+const cfmt = (x) => `${x >= 0 ? "+" : "−"}${Math.abs(x * 100).toFixed(1)}¢`;
+function divBars(rows, label) {
+  // diverging bars (HTML so text stays readable on phones): cents per pick each group beat (green) or trailed (red) its price
+  const m = Math.max(0.02, ...rows.map((r) => Math.abs(num(r.excess))));
+  return `<div class="dbars" role="img" aria-label="${esc(label)}: cents per pick vs price">${rows.map((r) => {
+    const v = num(r.excess), pct = Math.abs(v) / m * 100, small = r.n < 50, inside = pct > 62;
+    const tip = `${r.name}: ${cfmt(v)} per pick · hit ${Math.round(r.wins / r.n * 100)}% at avg ${Math.round(num(r.avg_ask) * 100)}¢ · ${r.n.toLocaleString()} picks`;
+    const bar = `<i class="${v >= 0 ? "up" : "dn"}${small ? " faint" : ""}" style="width:${Math.max(1.5, pct)}%"></i><b class="${inside ? "in" : ""}">${cfmt(v)}</b>`;
+    return `<div class="dbar" title="${esc(tip)}"><div class="lab">${esc(r.name)}<span>${r.n.toLocaleString()} picks${small ? " · small sample" : ""}</span></div>
+      <div class="neg">${v < 0 ? bar : ""}</div><div class="pos">${v >= 0 ? bar : ""}</div></div>`;
+  }).join("")}</div>`;
+}
+function lineChart(series, label) {
+  // series: [{name, color, pts:[{x:label, y}]}] — cumulative profit over days
+  const all = series.flatMap((s) => s.pts.map((p) => p.y)), lo = Math.min(0, ...all), hi = Math.max(0, ...all), span = hi - lo || 1;
+  const n = Math.max(...series.map((s) => s.pts.length)); if (n < 2) return "";
+  const W = Math.min(640, Math.max(320, ($("#main")?.clientWidth || 640))), H = 220, L = 52, R = 16, T = 12, B = 28;
+  const X = (i) => L + i * (W - L - R) / (n - 1), Y = (v) => T + (hi - v) / span * (H - T - B);
+  const step = [50, 100, 250, 500, 1000, 2500].find((st) => span / st <= 5) || 5000;
+  const ticks = []; for (let t = Math.ceil(lo / step) * step; t <= hi; t += step) ticks.push(t);
+  const xs = series[0].pts.map((p) => p.x);
+  return `<div class="chart rep"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">
+    ${ticks.map((t) => `<line x1="${L}" x2="${W - R}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--rule)" stroke-width="1"/><text x="${L - 6}" y="${Y(t) + 4}" text-anchor="end" font-size="11" fill="var(--ink-3)">${t < 0 ? "−" : ""}$${Math.abs(t)}</text>`).join("")}
+    <line x1="${L}" x2="${W - R}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--ink-3)" stroke-dasharray="3 3"/>
+    ${xs.map((x, i) => (i === 0 || i === n - 1 || (n <= 7 && W > 420)) ? `<text x="${X(i)}" y="${H - 8}" text-anchor="${i === 0 ? "start" : i === n - 1 ? "end" : "middle"}" font-size="11" fill="var(--ink-3)">${esc(x)}</text>` : "").join("")}
+    ${series.map((s) => `<path d="${s.pts.map((p, i) => `${i ? "L" : "M"}${X(i).toFixed(1)},${Y(p.y).toFixed(1)}`).join("")}" fill="none" stroke="${s.color}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" ${s.dash ? 'stroke-dasharray="6 4"' : ""}/>
+      ${s.pts.map((p, i) => `<circle cx="${X(i)}" cy="${Y(p.y)}" r="4" fill="${s.color}" stroke="var(--sheet)" stroke-width="2"><title>${esc(s.name)} · ${esc(p.x)}: ${usd(p.y)}</title></circle>`).join("")}
+`).join("")}
+  </svg>
+  <div class="key">${series.map((s) => `<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join("")}</div></div>`;
+}
+function calChart(cal) {
+  // calibration: x = what was predicted, y = how often it happened; on the dashed line = honest
+  const W = 360, H = 300, L = 44, R = 12, T = 10, B = 36, X = (v) => L + v * (W - L - R), Y = (v) => T + (1 - v) * (H - T - B);
+  const ser = [{ name: "Model", color: "var(--gold)", k: "model_avg" }, { name: "Kalshi price", color: "var(--ink-3)", k: "market_avg" }];
+  const g = [0, 0.25, 0.5, 0.75, 1];
+  return `<div class="chart rep cal"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Predicted vs actual">
+    ${g.map((v) => `<line x1="${X(v)}" x2="${X(v)}" y1="${T}" y2="${H - B}" stroke="var(--rule)"/><line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--rule)"/>
+      <text x="${X(v)}" y="${H - B + 16}" text-anchor="middle" font-size="11" fill="var(--ink-3)">${v * 100}%</text><text x="${L - 6}" y="${Y(v) + 4}" text-anchor="end" font-size="11" fill="var(--ink-3)">${v * 100}%</text>`).join("")}
+    <line x1="${X(0)}" y1="${Y(0)}" x2="${X(1)}" y2="${Y(1)}" stroke="var(--ink-3)" stroke-dasharray="4 4"/>
+    <text x="${W / 2}" y="${H - 4}" text-anchor="middle" font-size="11.5" fill="var(--ink-2)">predicted</text>
+    ${ser.map((s) => `<path d="${cal.map((c, i) => `${i ? "L" : "M"}${X(num(c[s.k])).toFixed(1)},${Y(num(c.hit_rate)).toFixed(1)}`).join("")}" fill="none" stroke="${s.color}" stroke-width="2"/>
+      ${cal.map((c) => `<circle cx="${X(num(c[s.k]))}" cy="${Y(num(c.hit_rate))}" r="5" fill="${s.color}" stroke="var(--sheet)" stroke-width="2"><title>${s.name} said ${Math.round(num(c[s.k]) * 100)}% → happened ${Math.round(num(c.hit_rate) * 100)}% (${Number(c.n).toLocaleString()} props)</title></circle>`).join("")}`).join("")}
+  </svg><div class="key">${ser.map((s) => `<span><i style="background:${s.color}"></i>${s.name}</span>`).join("")}<span>dashed line = perfectly honest</span></div></div>`;
+}
+
 async function renderScore() {
   const main = $("#main");
   main.innerHTML = skeleton(6);
@@ -706,7 +774,16 @@ async function renderScore() {
     </section>
     <p class="rules">This is the model's report card, separate from the money on the Bankroll tab. It scores <b>every pick</b> the bot flagged, including the thousands it only tracked at $0. The one number that matters is the top one: if picks hit no more often than their price, the market was right and there's no edge. A few cents per pick is a real edge; zero or below means the model isn't beating Kalshi there.</p>`;
 
-    // by-group tables
+    // profit over time
+    const asc = daily.slice().reverse();
+    let cf = 0, cs = 0;
+    const dl = (d) => new Date(d + "T12:00").toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    if (asc.length >= 2) h += `<h2 class="sec">Profit over time <span>running total by day</span></h2>${lineChart([
+      { name: "Money bets", color: "var(--buy)", pts: asc.map((d) => ({ x: dl(d.day), y: (cs += num(d.sized)) })) },
+      { name: "Every pick at $15", color: "var(--gold)", dash: true, pts: asc.map((d) => ({ x: dl(d.day), y: (cf += num(d.flat)) })) },
+    ], "Running profit by day")}`;
+
+    // by-group charts
     const DIMS = ["Bet or tracked", "Model vs price gap", "Side", "Quarter", "Time left", "Price paid", "Stat"];
     const NOTE = { "Bet or tracked": "the bot's chosen bets vs everything it only watched", "Model vs price gap": "how far the model was from Kalshi when it flagged the pick",
       "Quarter": "when in the game it was flagged", "Stat": "which prop" };
@@ -714,16 +791,18 @@ async function renderScore() {
       const rows = groups.filter((g) => g.dim === d).sort((a, b) => d === "Stat" ? b.n - a.n : a.ord - b.ord).slice(0, d === "Stat" ? 12 : 8);
       if (!rows.length) continue;
       h += `<h2 class="sec">${d} <span>${NOTE[d] || ""}</span></h2>
-        <table class="hist score"><thead><tr><th>Group</th><th class="r">Picks</th><th class="r">Hit</th><th class="r hide-sm">Avg price</th><th class="r">Beat price by</th><th class="r hide-sm">At $15 each</th></tr></thead><tbody>
-        ${rows.map((g) => `<tr><td>${esc(d === "Stat" ? statLabel(g.bucket) : g.bucket)}${g.n < 50 ? ` <span class="sub">small sample</span>` : ""}</td><td class="r">${g.n.toLocaleString()}</td><td class="r">${pctf(g.wins / g.n)}</td><td class="r hide-sm">${pctf(g.avg_ask)}</td><td class="r ${pcls(g.excess)}"><b>${cents1(g.excess)}</b></td><td class="r hide-sm ${pcls(num(g.flat))}">${usd(g.flat)}</td></tr>`).join("")}</tbody></table>`;
+        ${divBars(rows.map((g) => ({ ...g, name: d === "Stat" ? statLabel(g.bucket) : g.bucket })), d)}
+        <details class="tbl"><summary>Show the numbers</summary><table class="hist score"><thead><tr><th>Group</th><th class="r">Picks</th><th class="r">Hit</th><th class="r hide-sm">Avg price</th><th class="r">Beat price by</th><th class="r hide-sm">At $15 each</th></tr></thead><tbody>
+        ${rows.map((g) => `<tr><td>${esc(d === "Stat" ? statLabel(g.bucket) : g.bucket)}${g.n < 50 ? ` <span class="sub">small sample</span>` : ""}</td><td class="r">${g.n.toLocaleString()}</td><td class="r">${pctf(g.wins / g.n)}</td><td class="r hide-sm">${pctf(g.avg_ask)}</td><td class="r ${pcls(g.excess)}"><b>${cents1(g.excess)}</b></td><td class="r hide-sm ${pcls(num(g.flat))}">${usd(g.flat)}</td></tr>`).join("")}</tbody></table></details>`;
     }
 
     // calibration
     if (cal.length) {
       const tot = cal.reduce((a, c) => a + c.n, 0), bm = cal.reduce((a, c) => a + c.brier_model * c.n, 0) / tot, bk = cal.reduce((a, c) => a + c.brier_market * c.n, 0) / tot;
       h += `<h2 class="sec">When the model says X%, how often does it happen? <span>every prop it priced during games</span></h2>
-        <table class="hist"><thead><tr><th>Model said</th><th class="r">Props</th><th class="r">Model avg</th><th class="r">Happened</th><th class="r hide-sm">Kalshi avg</th></tr></thead><tbody>
-        ${cal.map((c) => `<tr><td>${esc(c.bucket)}</td><td class="r">${Number(c.n).toLocaleString()}</td><td class="r">${pctf(c.model_avg)}</td><td class="r"><b>${pctf(c.hit_rate)}</b></td><td class="r hide-sm">${pctf(c.market_avg)}</td></tr>`).join("")}</tbody></table>
+        ${calChart(cal)}
+        <details class="tbl"><summary>Show the numbers</summary><table class="hist"><thead><tr><th>Model said</th><th class="r">Props</th><th class="r">Model avg</th><th class="r">Happened</th><th class="r hide-sm">Kalshi avg</th></tr></thead><tbody>
+        ${cal.map((c) => `<tr><td>${esc(c.bucket)}</td><td class="r">${Number(c.n).toLocaleString()}</td><td class="r">${pctf(c.model_avg)}</td><td class="r"><b>${pctf(c.hit_rate)}</b></td><td class="r hide-sm">${pctf(c.market_avg)}</td></tr>`).join("")}</tbody></table></details>
         <p class="blurb">Overall accuracy (average squared miss, lower = better): model <b>${bm.toFixed(3)}</b> · Kalshi <b>${bk.toFixed(3)}</b>. ${bm < bk ? "The model has been the sharper of the two." : "Kalshi has been sharper overall, so the bot only bets where the model disagrees by a lot."}</p>`;
     }
 
