@@ -928,7 +928,11 @@ async function renderNflPlayer(key) {
 // ---------- NFL pregame ----------
 const PRE_LABEL = { td: "anytime TD", recyds: "rec yds", rec: "catches", ryds: "rush yds", pyds: "pass yds", rryds: "rush+rec yds" };
 const PRE_START = 500;
-const etTime = (k) => { if (!k) return ""; const d = new Date(k.replace(" ", "T") + ":00-05:00");
+// "2026-10-04 13:00" in New York time → Date (handles daylight time: EDT in the fall, EST in winter)
+const etDate = (k) => { const g = new Date(k.replace(" ", "T") + ":00Z");
+  const off = new Date(g.toLocaleString("en-US", { timeZone: "UTC" })) - new Date(g.toLocaleString("en-US", { timeZone: "America/New_York" }));
+  return new Date(g.getTime() + off); };
+const etTime = (k) => { if (!k) return ""; const d = etDate(k);
   return d.toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" }); };
 async function renderPregame() {
   const main = $("#main");
@@ -958,7 +962,7 @@ async function renderPregame() {
       <p class="rules">Its own paper bankroll, separate from the live bot. Every morning it reads Kalshi's prices for games starting within 10 hours and bets only when the model <b>really</b> loves it: a 5¢+ edge after fees using half model / half Kalshi, the model alone beating the price by 10+ points, a steady role, and a tight market. One bet per player, two per game, eight per slate, $25 max, never more than half the bankroll at once. Players on the injury report (even Questionable) are skipped.</p>`;
 
     // take-it controls: only before kickoff
-    const started = (k) => !k || Date.now() >= new Date(k.replace(" ", "T") + ":00-05:00").getTime();
+    const started = (k) => !k || Date.now() >= etDate(k).getTime();
     const takeUI = (r) => {
       const m = MINE.get(r.ticker + r.side), id = encodeURIComponent(r.ticker + "|" + r.side);
       if (m) return `<div class="take mine"><b>You took it: $${num(m.stake).toFixed(0)} @ ${cents(m.price)}</b>${started(r.kickoff_et) || r.result != null ? "" : `<button class="ghost" data-untake="${id}">Undo</button>`}</div>`;
