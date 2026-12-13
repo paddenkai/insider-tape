@@ -418,7 +418,7 @@ table.pl { width: 100%; border-collapse: collapse; font-size: 14.5px; margin: 6p
     <a href="#/players" data-view="players">Players</a>
     <a href="#/pre" data-view="pre">Pregame</a>
     <a href="#/bank" data-view="bank">Bankroll</a>
-    <a href="#/score" data-view="score">Scorecard</a>
+    <a href="#/score" data-view="score">Model report</a>
     <a class="out" href="./">Insider Tape →</a>
   </nav>
   <div class="pulse" id="pulse"><span class="dot"></span><span>Checking the scanner…</span></div>
@@ -684,66 +684,66 @@ function splitTable(title, rows, keyFn, order, field = "pnl_flat") {
 }
 async function renderScore() {
   const main = $("#main");
-  main.innerHTML = skeleton(5);
+  main.innerHTML = skeleton(6);
+  const sp = store.get("props.repLg", "All");
   try {
-    const [settled, pending, cal] = await Promise.all([
-      rest("props_pick_results?select=*&result=not.is.null&order=ts.asc&limit=5000"),
-      rest("props_pick_results?select=ticker&result=is.null&limit=5000"),
-      rest("props_calibration?select=*&order=lo.asc"),
+    const q = (v, extra = "") => rest(`${v}?select=*&sport=eq.${sp}${extra}`);
+    const [sum, groups, daily, cal, pre] = await Promise.all([
+      q("props_report_summary"), q("props_report_groups", "&order=dim.asc,ord.asc,n.desc"),
+      q("props_report_daily", "&order=day.desc&limit=60"), q("props_report_calibration", "&order=lo.asc"),
+      rest("props_pregame_score?select=*").catch(() => []),
     ]);
-    const n = settled.length, wins = settled.filter((r) => r.won).length;
-    const bets = settled.filter((r) => num(r.stake) > 0);
-    const pnl = bets.reduce((a, r) => a + num(r.pnl), 0);
-    const risked = bets.reduce((a, r) => a + num(r.stake), 0);
-    const flat = settled.reduce((a, r) => a + num(r.pnl_flat), 0);
-    const avgAsk = n ? settled.reduce((a, r) => a + num(r.ask), 0) / n : null;
-    const avgModel = n ? settled.reduce((a, r) => a + num(r.model_prob), 0) / n : null;
-    let h = `<section class="acct">
-      <div><div class="big ${pcls(pnl)}">${n ? usd(pnl) : "$0.00"}<span class="paper">Paper money</span></div>
-        <div class="sub">${risked ? `${pnl >= 0 ? "+" : "−"}${Math.abs(pnl / risked * 100).toFixed(1)}% return on $${Math.round(risked).toLocaleString()} bet · ` : ""}${n} settled, ${pending.length} pending</div></div>
-      <div class="facts"><div><b>${n ? Math.round(wins / n * 100) + "%" : "—"}</b>Hit rate</div><div><b>${avgAsk != null ? Math.round(avgAsk * 100) + "¢" : "—"}</b>Avg price</div><div><b>${avgModel != null ? Math.round(avgModel * 100) + "%" : "—"}</b>Model said</div></div>
+    const S = sum[0] || { n: 0 };
+    const pctf = (x) => x == null ? "—" : `${Math.round(x * 100)}%`;
+    const cents1 = (x) => x == null ? "—" : `${x >= 0 ? "+" : "−"}${Math.abs(x * 100).toFixed(1)}¢`;
+    const hit = S.n ? S.wins / S.n : null, beat = S.n ? hit - num(S.avg_ask) : null;
+    let h = `<div class="controls"><span class="seg" role="group" aria-label="League">${["All", "NBA", "NFL"].map((k) => `<button data-rlg="${k}" aria-pressed="${sp === k}">${k}</button>`).join("")}</span></div>
+    <section class="bankhead">
+      <div class="main"><b class="${pcls(beat)}">${cents1(beat)}</b>per pick vs the price paid: picks hit ${pctf(hit)} of the time at an average price of ${pctf(S.avg_ask)}.</div>
+      <div><b>${(S.n || 0).toLocaleString()}</b>picks scored${S.first_day ? ` since ${new Date(S.first_day + "T12:00").toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : ""}</div>
+      <div><b class="${pcls(num(S.sized))}">${S.bets ? usd(S.sized) : "—"}</b>${S.bets || 0} money bets</div>
+      <div><b class="${pcls(num(S.flat))}">${S.n ? usd(S.flat) : "—"}</b>every pick at $15</div>
     </section>
-    <p class="rules">The test: do flagged picks hit more often than the price paid? If picks bought at an average ${avgAsk != null ? Math.round(avgAsk * 100) : 60}¢ hit about ${avgAsk != null ? Math.round(avgAsk * 100) : 60}% of the time, the market was right and there's no edge. ${n < 100 ? `<b>Only ${n} settled so far — wait for 100+ before trusting any of this.</b>` : ""}</p>
-    ${n ? `<p class="rules">Same picks at a flat $${STAKE} each: <b class="${pcls(flat)}">${usd(flat)}</b> (${flat ? `${flat >= 0 ? "+" : "−"}${Math.abs(flat / (STAKE * n) * 100).toFixed(1)}%` : "0%"} return). ${risked && n >= 20 ? (pnl / risked > flat / (STAKE * n) ? "Sizing is helping: bigger bets have been the better ones." : "Sizing isn't helping yet: the model's favorite picks haven't beaten its average ones.") : ""}</p>` : ""}
-    ${pnlChart(settled)}`;
+    <p class="rules">This is the model's report card, separate from the money on the Bankroll tab. It scores <b>every pick</b> the bot flagged, including the thousands it only tracked at $0. The one number that matters is the top one: if picks hit no more often than their price, the market was right and there's no edge. A few cents per pick is a real edge; zero or below means the model isn't beating Kalshi there.</p>`;
 
-    if (n) {
-      h += `<h2 class="sec">Where the profit comes from <span>Profit at flat $${STAKE} unless noted</span></h2>
-      <table class="hist score"><thead><tr><th>Group</th><th class="r">Picks</th><th class="r">Hit</th><th class="r hide-sm">Paid</th><th class="r">Profit</th></tr></thead><tbody>
-      ${splitTable("By bet size (sized profit)", settled, (r) => num(r.stake) <= 0 ? "No bet (over limit)" : r.stake >= 35 ? "$35–50" : r.stake >= 15 ? "$15–35" : "Under $15", ["Under $15", "$15–35", "$35–50", "No bet (over limit)"], "pnl")}
-      ${splitTable("By side", settled, (r) => r.side === "yes" ? "Bet it hits (YES)" : "Bet it misses (NO)")}
-      ${splitTable("By edge at the time", settled, (r) => r.edge >= 0.25 ? "25+ points" : r.edge >= 0.15 ? "15–25 points" : "8–15 points", ["8–15 points", "15–25 points", "25+ points"])}
-      ${splitTable("By price", settled, (r) => r.ask >= 0.7 ? "70¢+" : r.ask >= 0.4 ? "40–70¢" : "Under 40¢", ["Under 40¢", "40–70¢", "70¢+"])}
-      ${splitTable("By time left", settled, (r) => r.game_min_left <= 6 ? "Last 6 min" : r.game_min_left <= 18 ? "6–18 min left" : "18+ min left", ["Last 6 min", "6–18 min left", "18+ min left"])}
-      ${splitTable("By sport", settled, (r) => isNFL(r) ? "NFL" : "NBA", ["NBA", "NFL"])}
-      ${splitTable("By stat", settled, (r) => statLabel(r.stat))}
-      ${splitTable("By quarter", settled, (r) => r.period == null ? null : r.period <= 4 ? `Q${r.period}` : "OT", ["Q1", "Q2", "Q3", "Q4", "OT"])}
-      ${splitTable("By on-court status", settled, (r) => r.oncourt == null ? "Unknown" : r.oncourt ? "On court" : "On the bench", ["On court", "On the bench", "Unknown"])}
-      ${splitTable("By quarter adjustment", settled, (r) => r.qfactor == null ? "No play-by-play history" : r.qfactor >= 1.05 ? "Model boosted him" : r.qfactor <= 0.95 ? "Model marked him down" : "About normal", ["Model boosted him", "About normal", "Model marked him down", "No play-by-play history"])}
-      ${splitTable("Kalshi pregame anchor", settled, (r) => !r.adj || r.adj.mkt == null ? "No pregame price" : r.adj.mktf < 0.95 ? "Market expected less than his average" : r.adj.mktf > 1.05 ? "Market expected more than his average" : "Market ≈ his average", ["Market expected more than his average", "Market ≈ his average", "Market expected less than his average", "No pregame price"])}
-      ${splitTable("Rest", settled, (r) => !r.adj || r.adj.rest == null ? "Unknown" : r.adj.rest === 0 ? "Back-to-back" : "Rested", ["Rested", "Back-to-back", "Unknown"])}
-      ${splitTable("Teammates out", settled, (r) => r.adj && r.adj.miss >= 10 ? "10+ pts/game missing" : "Full-ish roster", ["Full-ish roster", "10+ pts/game missing"])}
-      ${splitTable("Consistency", settled, (r) => !r.adj || r.adj.disp == null ? "Unknown" : r.adj.disp >= 1.3 ? "Swingy" : "Steady", ["Steady", "Swingy", "Unknown"])}
-      ${splitTable("By season data", settled, (r) => r.season_avg != null ? "Had season average" : "No season average", ["Had season average", "No season average"])}
-      </tbody></table>`;
+    // by-group tables
+    const DIMS = ["Bet or tracked", "Model vs price gap", "Side", "Quarter", "Time left", "Price paid", "Stat"];
+    const NOTE = { "Bet or tracked": "the bot's chosen bets vs everything it only watched", "Model vs price gap": "how far the model was from Kalshi when it flagged the pick",
+      "Quarter": "when in the game it was flagged", "Stat": "which prop" };
+    for (const d of DIMS) {
+      const rows = groups.filter((g) => g.dim === d).sort((a, b) => d === "Stat" ? b.n - a.n : a.ord - b.ord).slice(0, d === "Stat" ? 12 : 8);
+      if (!rows.length) continue;
+      h += `<h2 class="sec">${d} <span>${NOTE[d] || ""}</span></h2>
+        <table class="hist score"><thead><tr><th>Group</th><th class="r">Picks</th><th class="r">Hit</th><th class="r hide-sm">Avg price</th><th class="r">Beat price by</th><th class="r hide-sm">At $15 each</th></tr></thead><tbody>
+        ${rows.map((g) => `<tr><td>${esc(d === "Stat" ? statLabel(g.bucket) : g.bucket)}${g.n < 50 ? ` <span class="sub">small sample</span>` : ""}</td><td class="r">${g.n.toLocaleString()}</td><td class="r">${pctf(g.wins / g.n)}</td><td class="r hide-sm">${pctf(g.avg_ask)}</td><td class="r ${pcls(g.excess)}"><b>${cents1(g.excess)}</b></td><td class="r hide-sm ${pcls(num(g.flat))}">${usd(g.flat)}</td></tr>`).join("")}</tbody></table>`;
     }
 
-    const calN = cal.reduce((a, c) => a + Number(c.n), 0);
-    h += `<h2 class="sec">Model vs market vs reality <span>${calN.toLocaleString()} snapshots of every live prop</span></h2>`;
-    if (calN) {
-      const bm = cal.reduce((a, c) => a + c.brier_model * c.n, 0) / calN, bk = cal.reduce((a, c) => a + c.brier_market * c.n, 0) / calN;
-      h += `<p class="blurb" style="margin-top:0">Every prop gets snapshotted every 3 minutes, flagged or not. When the model says 70–90%, does it hit 70–90% of the time? The gray bar is how often it actually hit; the blue tick is what the model said.</p>
-      <table class="hist cal"><thead><tr><th>Model said</th><th class="r">Snapshots</th><th class="r">Hit</th><th class="r hide-sm">Kalshi said</th><th style="width:34%"></th></tr></thead><tbody>
-      ${cal.map((c) => `<tr><td class="k">${esc(c.bucket)}</td><td class="r">${Number(c.n).toLocaleString()}</td><td class="r">${Math.round(c.hit_rate * 100)}%</td><td class="r hide-sm">${Math.round(c.market_avg * 100)}%</td>
-        <td><div class="bar"><i style="width:${c.hit_rate * 100}%"></i><b style="left:calc(${c.model_avg * 100}% - 1px)"></b></div></td></tr>`).join("")}</tbody></table>
-      <div class="verdict2">Accuracy score (Brier, lower is better): model <b>${bm.toFixed(4)}</b> vs Kalshi <b>${bk.toFixed(4)}</b>. ${bm < bk ? `<span class="pos">The model's odds have been more accurate than Kalshi's prices.</span>` : `<span class="neg">Kalshi's prices have been more accurate than the model.</span>`}</div>`;
-    } else {
-      h += `<p class="blurb">Fills in once games finish and markets settle (the scanner settles them the next morning).</p>`;
+    // calibration
+    if (cal.length) {
+      const tot = cal.reduce((a, c) => a + c.n, 0), bm = cal.reduce((a, c) => a + c.brier_model * c.n, 0) / tot, bk = cal.reduce((a, c) => a + c.brier_market * c.n, 0) / tot;
+      h += `<h2 class="sec">When the model says X%, how often does it happen? <span>every prop it priced during games</span></h2>
+        <table class="hist"><thead><tr><th>Model said</th><th class="r">Props</th><th class="r">Model avg</th><th class="r">Happened</th><th class="r hide-sm">Kalshi avg</th></tr></thead><tbody>
+        ${cal.map((c) => `<tr><td>${esc(c.bucket)}</td><td class="r">${Number(c.n).toLocaleString()}</td><td class="r">${pctf(c.model_avg)}</td><td class="r"><b>${pctf(c.hit_rate)}</b></td><td class="r hide-sm">${pctf(c.market_avg)}</td></tr>`).join("")}</tbody></table>
+        <p class="blurb">Overall accuracy (average squared miss, lower = better): model <b>${bm.toFixed(3)}</b> · Kalshi <b>${bk.toFixed(3)}</b>. ${bm < bk ? "The model has been the sharper of the two." : "Kalshi has been sharper overall, so the bot only bets where the model disagrees by a lot."}</p>`;
     }
+
+    // pregame
+    const pn = pre.reduce((a, x) => a + x.n, 0);
+    if (pn) {
+      const pbm = pre.reduce((a, x) => a + x.brier_model * x.n, 0) / pn, pbk = pre.reduce((a, x) => a + x.brier_kalshi * x.n, 0) / pn;
+      h += `<h2 class="sec">NFL pregame model <span>every prop it priced before kickoff</span></h2>
+        <p class="blurb">Over ${pn.toLocaleString()} settled props: model miss <b>${pbm.toFixed(3)}</b> vs Kalshi <b>${pbk.toFixed(3)}</b> (lower = better). Bets and details are on the Pregame tab.</p>`;
+    }
+
+    // by day
+    if (daily.length) h += `<h2 class="sec">By day</h2>
+      <table class="hist"><thead><tr><th>Day</th><th class="r">Picks</th><th class="r">Hit</th><th class="r hide-sm">At $15 each</th><th class="r">Money bets</th></tr></thead><tbody>
+      ${daily.map((d) => `<tr><td>${new Date(d.day + "T12:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}</td><td class="r">${d.n}</td><td class="r">${pctf(d.wins / d.n)}</td><td class="r hide-sm ${pcls(num(d.flat))}">${usd(d.flat)}</td><td class="r ${pcls(num(d.sized))}">${d.sized == null ? "—" : usd(d.sized)}</td></tr>`).join("")}</tbody></table>`;
+
     main.innerHTML = h;
+    main.querySelectorAll("[data-rlg]").forEach((b) => b.onclick = () => { store.set("props.repLg", b.dataset.rlg); renderScore(); });
   } catch (e) { main.innerHTML = errorBox(e); }
 }
-
 
 // ---------- players ----------
 // same normalization as the scanner: accents off, lowercase, letters only, no Jr./II
