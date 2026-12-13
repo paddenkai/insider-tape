@@ -934,11 +934,14 @@ async function renderPregame() {
   const main = $("#main");
   main.innerHTML = skeleton(6);
   try {
-    const [rows, proj, meta, mine] = await Promise.all([
-      rest("props_pregame_results?select=*&order=ts.desc&limit=5000"),
+    const [rows, proj, meta, mine, passes, score] = await Promise.all([
+      // the database returns at most 1,000 rows per request, so bets and passes are asked for separately
+      rest("props_pregame_results?select=*&stake=gt.0&order=kickoff_et.asc,edge.desc&limit=500"),
       rest("props_pregame_proj?select=name,pos,team,opp,kickoff_et,implied,spread,td_prob,mu,role,week,season&order=td_prob.desc.nullslast&limit=400"),
       rest("props_pregame_meta?select=*&order=season.desc,week.desc&limit=1").catch(() => []),
       rest("props_my_results?select=*&order=taken_at.desc&limit=1000").catch(() => []),
+      rest("props_pregame_results?select=player,team,opp,side,stat,line,ask,model_prob,edge,decision&stake=eq.0&decision=like.pass:*&order=edge.desc&limit=40").catch(() => []),
+      rest("props_pregame_score?select=*").catch(() => []),
     ]);
     const MINE = new Map(mine.map((m) => [m.ticker + m.side, m]));
     const code = store.get("props.code", "");
@@ -950,7 +953,7 @@ async function renderPregame() {
     let h = `<section class="bankhead">
       <div class="main"><b class="${pcls(pnl)}">$${bank.toFixed(2)}</b>Pregame bankroll · ${pnl >= 0 ? "up" : "down"} ${usd(Math.abs(pnl), false)} from $${PRE_START}${inPlay ? ` · $${inPlay.toFixed(0)} riding` : ""}</div>
       <div><b>${settled.length ? `${w}–${l}` : "—"}</b>won–lost${open.length ? ` · ${open.length} open` : ""}</div>
-      <div><b>${rows.length}</b>Kalshi props priced</div>
+      <div><b>${score.reduce((a, s) => a + s.n, 0) || "—"}</b>props scored vs Kalshi</div>
       <div><b>${wk ?? "—"}</b>NFL week</div></section>
       <p class="rules">Its own paper bankroll, separate from the live bot. Every morning it reads Kalshi's prices for games starting within 10 hours and bets only when the model <b>really</b> loves it: a 5¢+ edge after fees using half model / half Kalshi, the model alone beating the price by 10+ points, a steady role, and a tight market. One bet per player, two per game, eight per slate, $25 max, never more than half the bankroll at once. Players on the injury report (even Questionable) are skipped.</p>`;
 
@@ -982,21 +985,16 @@ async function renderPregame() {
     h += bets.length ? `<div class="pre-bets">${bets.map(card).join("")}</div>`
       : `<div class="empty"><h3>No pregame bets yet</h3><p>The bot checks Kalshi each morning at 9 for games starting within 10 hours. Most days it should pass on everything — it only bets when the model really loves one.</p></div>`;
 
-    // model vs Kalshi on everything it priced (the real test)
-    const done = rows.filter((r) => r.result === "yes" || r.result === "no");
-    if (done.length >= 10) {
-      let bm = 0, bk = 0;
-      for (const r of done) {
-        const y = r.result === r.side ? 1 : 0, kal = (num(r.ask) + num(r.bid)) / 2;
-        bm += (num(r.model_prob) - y) ** 2; bk += (kal - y) ** 2;
-      }
-      bm /= done.length; bk /= done.length;
+    // model vs Kalshi on everything it priced, bet or not (the real test)
+    const n = score.reduce((a, x) => a + x.n, 0);
+    if (n >= 10) {
+      const bm = score.reduce((a, x) => a + x.brier_model * x.n, 0) / n, bk = score.reduce((a, x) => a + x.brier_kalshi * x.n, 0) / n;
       h += `<h2 class="sec">Model vs Kalshi <span>every settled prop it priced, bet or not</span></h2>
-        <p class="blurb">Average squared miss (lower = better): model <b>${bm.toFixed(3)}</b> · Kalshi <b>${bk.toFixed(3)}</b> over ${done.length} props. ${bm < bk ? "The model has been sharper than Kalshi so far." : "Kalshi has been sharper so far — which is why bets need a big gap, and why the bet math leans half on Kalshi's price."}</p>`;
+        <p class="blurb">Average squared miss (lower = better): model <b>${bm.toFixed(3)}</b> · Kalshi <b>${bk.toFixed(3)}</b> over ${n} props. ${bm < bk ? "The model has been sharper than Kalshi so far." : "Kalshi has been sharper so far — which is why bets need a big gap, and why the bet math leans half on Kalshi's price."}</p>`;
     }
 
     // closest calls
-    const near = rows.filter((r) => num(r.stake) === 0 && /^pass: (edge|model)/.test(r.decision || "")).sort((a, b) => num(b.edge) - num(a.edge)).slice(0, 8);
+    const near = passes.filter((r) => /^pass: (edge|model)/.test(r.decision || "")).slice(0, 8);
     if (near.length) h += `<h2 class="sec">Closest passes <span>what it looked at and didn't love enough</span></h2>
       <table class="ledger"><thead><tr><th>Player</th><th></th><th class="r">Price</th><th class="r">Model</th><th class="r hide-sm">Why not</th></tr></thead><tbody>
       ${near.map((r) => `<tr><td><b>${esc(r.player)}</b><div class="sub">${esc(r.team)} vs ${esc(r.opp)}</div></td><td><span class="side ${r.side}">${r.side.toUpperCase()}</span>${num(r.line)}+ ${PRE_LABEL[r.stat] || r.stat}</td><td class="r">${cents(r.ask)}</td><td class="r">${Math.round(num(r.model_prob) * 100)}%</td><td class="r hide-sm sub">${esc((r.decision || "").replace(/^pass: /, ""))}</td></tr>`).join("")}</tbody></table>`;
