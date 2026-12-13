@@ -318,6 +318,17 @@ table.ledger { width: 100%; border-collapse: collapse; font-size: 14px; margin: 
 .ledger tr.open td { background: var(--gold-wash); }
 @media (max-width: 640px) { .bankhead { grid-template-columns: repeat(2, minmax(0, 1fr)); } .bankhead .main { grid-column: 1 / -1; } .ledger .hide-sm { display: none; } }
 /* pregame */
+.take { display: flex; gap: 8px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
+.take .amt { display: flex; align-items: center; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper, var(--sheet)); padding: 0 8px; }
+.take .amt input { width: 64px; border: 0; background: transparent; font: inherit; font-size: 15px; padding: 8px 4px; color: var(--ink); }
+.take button { font: inherit; font-weight: 650; border-radius: 8px; padding: 8px 14px; cursor: pointer; border: 1px solid var(--ink); background: var(--ink); color: var(--sheet); }
+.take button.ghost { background: transparent; color: var(--ink-2); border-color: var(--rule); font-weight: 500; }
+.take .msg { font-size: 13px; color: var(--ink-3); }
+.take.mine { padding: 8px 10px; border-radius: 8px; background: var(--buy-wash, rgba(30,130,80,.08)); }
+.passbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 4px 0 14px; font-size: 14px; color: var(--ink-2); }
+.passbar input { font: inherit; padding: 7px 10px; border: 1px solid var(--rule); border-radius: 8px; background: var(--sheet); color: var(--ink); width: 160px; }
+.passbar button { font: inherit; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--rule); background: var(--sheet); cursor: pointer; }
+
 .pre-bets { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 12px; margin: 10px 0 26px; }
 .pre-bet { background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--radius); padding: 14px 16px; }
 .pre-bet h3 { margin: 0 0 2px; font-size: 18px; }
@@ -433,6 +444,13 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
 };
+async function rpc(fn, body) {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, { method: "POST", body: JSON.stringify(body),
+    headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, "Content-Type": "application/json" } });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(j.message || `HTTP ${res.status}`);
+  return j;
+}
 async function rest(path) {
   const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, { headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` } });
   if (!res.ok) throw new Error(`Couldn't load data (HTTP ${res.status}). Try refreshing.`);
@@ -916,11 +934,14 @@ async function renderPregame() {
   const main = $("#main");
   main.innerHTML = skeleton(6);
   try {
-    const [rows, proj, meta] = await Promise.all([
+    const [rows, proj, meta, mine] = await Promise.all([
       rest("props_pregame_results?select=*&order=ts.desc&limit=5000"),
       rest("props_pregame_proj?select=name,pos,team,opp,kickoff_et,implied,spread,td_prob,mu,role,week,season&order=td_prob.desc.nullslast&limit=400"),
       rest("props_pregame_meta?select=*&order=season.desc,week.desc&limit=1").catch(() => []),
+      rest("props_my_results?select=*&order=taken_at.desc&limit=1000").catch(() => []),
     ]);
+    const MINE = new Map(mine.map((m) => [m.ticker + m.side, m]));
+    const code = store.get("props.code", "");
     const bets = rows.filter((r) => num(r.stake) > 0);
     const settled = bets.filter((r) => r.result != null), open = bets.filter((r) => r.result == null);
     const pnl = settled.reduce((a, r) => a + num(r.pnl), 0), inPlay = open.reduce((a, r) => a + num(r.stake), 0);
@@ -933,6 +954,14 @@ async function renderPregame() {
       <div><b>${wk ?? "—"}</b>NFL week</div></section>
       <p class="rules">Its own paper bankroll, separate from the live bot. Every morning it reads Kalshi's prices for games starting within 10 hours and bets only when the model <b>really</b> loves it: a 5¢+ edge after fees using half model / half Kalshi, the model alone beating the price by 10+ points, a steady role, and a tight market. One bet per player, two per game, eight per slate, $25 max, never more than half the bankroll at once. Players on the injury report (even Questionable) are skipped.</p>`;
 
+    // take-it controls: only before kickoff
+    const started = (k) => !k || Date.now() >= new Date(k.replace(" ", "T") + ":00-05:00").getTime();
+    const takeUI = (r) => {
+      const m = MINE.get(r.ticker + r.side), id = encodeURIComponent(r.ticker + "|" + r.side);
+      if (m) return `<div class="take mine"><b>You took it: $${num(m.stake).toFixed(0)} @ ${cents(m.price)}</b>${started(r.kickoff_et) || r.result != null ? "" : `<button class="ghost" data-untake="${id}">Undo</button>`}</div>`;
+      if (started(r.kickoff_et) || r.result != null) return "";
+      return `<div class="take"><span class="amt">$<input type="number" min="1" max="1000" step="1" inputmode="numeric" value="${Math.round(num(r.stake)) || 10}" aria-label="Amount for ${esc(r.player)}"></span><button data-take="${id}">Take it</button><span class="msg"></span></div>`;
+    };
     // bets
     const card = (r) => {
       const res = r.result == null ? `<div class="out" style="color:var(--gold)">Pending · kicks off ${etTime(r.kickoff_et)}</div>`
@@ -941,8 +970,14 @@ async function renderPregame() {
       return `<article class="pre-bet"><h3>${esc(r.player)}</h3><div class="sub">${esc(r.team)} vs ${esc(r.opp)} · ${etTime(r.kickoff_et)}</div>
         <div class="ln"><span class="side ${r.side}">${r.side.toUpperCase()}</span>${num(r.line)}+ ${PRE_LABEL[r.stat] || r.stat}</div>
         <div class="nums"><span>Paid <b>${cents(r.ask)}</b></span><span>Model <b>${Math.round(num(r.model_prob) * 100)}%</b></span><span>Edge <b>${(num(r.edge) * 100).toFixed(1)}¢</b></span><span>Stake <b>$${Math.round(num(r.stake))}</b></span></div>
-        <ul>${(r.reasons || []).map((x) => `<li>${esc(x)}</li>`).join("")}</ul>${res}</article>`;
+        <ul>${(r.reasons || []).map((x) => `<li>${esc(x)}</li>`).join("")}</ul>${res}${takeUI(r)}</article>`;
     };
+    const ms = mine.filter((m) => m.result != null), mw = ms.filter((m) => m.won).length, ml = ms.filter((m) => m.won === false).length;
+    const mp = ms.reduce((a, m) => a + num(m.pnl), 0), mo = mine.filter((m) => m.result == null);
+    h += `<h2 class="sec">Your bets <span>paper money · bets you took from the bot's picks</span></h2>`;
+    h += mine.length ? `<p class="blurb">${ms.length ? `<b class="${pcls(mp)}">${usd(mp)}</b> on ${ms.length} settled (${mw}–${ml})` : "Nothing settled yet"}${mo.length ? ` · $${mo.reduce((a, m) => a + num(m.stake), 0).toFixed(0)} riding on ${mo.length}` : ""}. ${mine.slice(0, 12).map((m) => `${esc(m.player)} ${m.side.toUpperCase()} ${num(m.line)}+ ${PRE_LABEL[m.stat] || m.stat} $${Math.round(num(m.stake))} @ ${cents(m.price)}${m.result == null ? "" : ` → ${m.won ? "won" : m.result === "scalar" ? "fair price" : "lost"} ${usd(m.pnl)}`}`).join(" · ")}</p>`
+      : `<p class="blurb">None yet. Tap <b>Take it</b> on any pick below before kickoff.</p>`;
+    if (!code) h += `<div class="passbar">Passcode to take bets: <input id="pcode" type="password" autocomplete="off" placeholder="passcode"><button id="psave">Save</button><span class="msg" id="pmsg"></span></div>`;
     h += `<h2 class="sec">Bets <span>${bets.length ? `${bets.length} so far` : "none yet"}</span></h2>`;
     h += bets.length ? `<div class="pre-bets">${bets.map(card).join("")}</div>`
       : `<div class="empty"><h3>No pregame bets yet</h3><p>The bot checks Kalshi each morning at 9 for games starting within 10 hours. Most days it should pass on everything — it only bets when the model really loves one.</p></div>`;
@@ -973,6 +1008,24 @@ async function renderPregame() {
       ${td.map((p) => `<tr><td><b>${esc(p.name)}</b> <span class="sub">${esc(p.pos)} · ${esc(p.team)} vs ${esc(p.opp)}</span></td><td class="r"><b>${Math.round(num(p.td_prob) * 100)}%</b></td><td class="r hide-sm">${f1(p.role?.i10_car)}</td><td class="r hide-sm">${f1(p.role?.rz_tgt)}</td><td class="r">${f1(p.implied)}</td></tr>`).join("")}</tbody></table>
       <p class="blurb">What the model runs on: ${esc(meta[0]?.notes?.uses || "role + implied team points")}. Left out on purpose: ${esc(meta[0]?.notes?.left_out || "opponent defense stats")}.</p>`;
     main.innerHTML = h;
+    const ps = $("#psave");
+    if (ps) ps.onclick = () => { const v = $("#pcode").value.trim(); if (v) { store.set("props.code", v); renderPregame(); } };
+    const fail = (box, e) => { const c = /passcode/i.test(e.message); if (c) store.set("props.code", ""); box.querySelector(".msg").textContent = c ? "Wrong passcode — enter it again above." : e.message; if (c) setTimeout(renderPregame, 1200); };
+    main.querySelectorAll("[data-take]").forEach((b) => b.onclick = async () => {
+      const box = b.closest(".take"), [ticker, side] = decodeURIComponent(b.dataset.take).split("|");
+      const amt = Number(box.querySelector("input").value), pc = store.get("props.code", "");
+      if (!pc) { box.querySelector(".msg").textContent = "Enter your passcode at the top first."; return; }
+      if (!(amt >= 1)) { box.querySelector(".msg").textContent = "Enter an amount."; return; }
+      b.disabled = true; b.textContent = "Taking…";
+      try { await rpc("props_take", { p_code: pc, p_ticker: ticker, p_side: side, p_stake: amt }); renderPregame(); }
+      catch (e) { b.disabled = false; b.textContent = "Take it"; fail(box, e); }
+    });
+    main.querySelectorAll("[data-untake]").forEach((b) => b.onclick = async () => {
+      const box = b.closest(".take"), [ticker, side] = decodeURIComponent(b.dataset.untake).split("|");
+      b.disabled = true;
+      try { await rpc("props_untake", { p_code: store.get("props.code", ""), p_ticker: ticker, p_side: side }); renderPregame(); }
+      catch (e) { b.disabled = false; box.insertAdjacentHTML("beforeend", `<span class="msg">${esc(e.message)}</span>`); }
+    });
   } catch (e) { main.innerHTML = errorBox(e); }
 }
 
