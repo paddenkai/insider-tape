@@ -1083,7 +1083,11 @@ async function renderBank() {
   const main = $("#main");
   main.innerHTML = skeleton(6);
   try {
-    const rows = await rest(`props_pick_results?select=*&stake=gt.0&ts=gte.${BANKROLL_SINCE}&order=ts.asc&limit=5000`);
+    const all = await rest(`props_pick_results?select=*&stake=gt.0&ts=gte.${BANKROLL_SINCE}&order=ts.asc&limit=1000`);
+    const lg = store.get("props.bankLg", "all");
+    const rows = lg === "all" ? all : all.filter((p) => (lg === "nfl") === isNFL(p));
+    const allBank = BANK_START + all.filter((p) => p.result != null).reduce((a, p) => a + num(p.pnl), 0);
+    const nOf = (l) => all.filter((p) => (l === "nfl") === isNFL(p)).length;
     const settled = rows.filter((p) => p.result != null).sort((a, b) => new Date(a.settled_at || a.ts) - new Date(b.settled_at || b.ts));
     const open = rows.filter((p) => p.result == null);
     const info = await slipInfo(rows);
@@ -1106,15 +1110,19 @@ async function renderBank() {
     const best = settled.reduce((m, p) => (num(p.pnl) > num(m?.pnl ?? -1e9) ? p : m), null);
     const worst = settled.reduce((m, p) => (num(p.pnl) < num(m?.pnl ?? 1e9) ? p : m), null);
 
-    let h = `<section class="bankhead">
-      <div class="main"><b class="${pcls(profit)}">$${bank.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b>${profit >= 0 ? "Up" : "Down"} ${usd(Math.abs(profit), false)} (${profit >= 0 ? "+" : "−"}${Math.abs(profit / BANK_START * 100).toFixed(1)}%) from the $${BANK_START} start
-        <div class="freebar" title="Free vs in play"><i class="fr" style="width:${bank > 0 ? free / bank * 100 : 0}%"></i><i class="ip" style="width:${bank > 0 ? Math.min(100, inPlay / bank * 100) : 0}%"></i></div>
-        <span class="pos">$${free.toFixed(0)} free</span> · <span style="color:var(--gold)">$${inPlay.toFixed(0)} in play</span></div>
+    const LGN = { nba: "NBA", nfl: "NFL" }[lg];
+    let h = `<div class="controls"><span class="seg" role="group" aria-label="League">${[["all", `All (${all.length})`], ["nba", `NBA (${nOf("nba")})`], ["nfl", `NFL (${nOf("nfl")})`]].map(([k, l]) => `<button data-blg="${k}" aria-pressed="${lg === k}">${l}</button>`).join("")}</span></div>
+    <section class="bankhead">
+      <div class="main">${lg === "all"
+        ? `<b class="${pcls(profit)}">$${bank.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b>${profit >= 0 ? "Up" : "Down"} ${usd(Math.abs(profit), false)} (${profit >= 0 ? "+" : "−"}${Math.abs(profit / BANK_START * 100).toFixed(1)}%) from the $${BANK_START} start`
+        : `<b class="${pcls(profit)}">${usd(profit)}</b>from ${LGN} bets since the $${BANK_START} start · whole bankroll $${allBank.toFixed(2)}`}
+        ${lg === "all" ? `<div class="freebar" title="Free vs in play"><i class="fr" style="width:${bank > 0 ? free / bank * 100 : 0}%"></i><i class="ip" style="width:${bank > 0 ? Math.min(100, inPlay / bank * 100) : 0}%"></i></div>
+        <span class="pos">$${free.toFixed(0)} free</span> · ` : "<br>"}<span style="color:var(--gold)">$${inPlay.toFixed(0)} in play</span></div>
       <div><b>${settled.length ? `${wins}–${losses}` : "—"}</b>won–lost${voids ? ` · ${voids} fair-price` : ""}${open.length ? ` · ${open.length} open` : ""}</div>
       <div><b>$${Math.round(bet).toLocaleString()}</b>total bet</div>
       <div><b class="${pcls(profit)}">${settled.length ? `${profit >= 0 ? "+" : "−"}${Math.abs(profit / Math.max(1, settled.reduce((a, p) => a + num(p.stake), 0)) * 100).toFixed(1)}%` : "—"}</b>return per $ bet</div>
     </section>
-    <p class="rules">Paper money only. Started with $${BANK_START} on ${new Date(BANKROLL_SINCE).toLocaleDateString("en-US", { month: "short", day: "numeric" })}. Wins grow it and losses shrink it; bets are sized from the current balance (up to $50 each, $75 per player and $250 per game, max 4 bets a game) and can never use money already riding on open bets.${voids ? " A fair-price bet is one Kalshi settled at a set price instead of $1 or $0 (usually because the player was ruled out or left the game)." : ""}${best ? ` Best bet: ${esc(best.player)} ${best.line}+ ${statLabel(best.stat)} ${best.side.toUpperCase()} (${usd(best.pnl)}).` : ""}${worst && worst !== best && num(worst.pnl) < 0 ? ` Worst: ${esc(worst.player)} ${worst.line}+ ${statLabel(worst.stat)} ${worst.side.toUpperCase()} (${usd(worst.pnl)}).` : ""}</p>
+    <p class="rules">Paper money only. Started with $${BANK_START} on ${new Date(BANKROLL_SINCE).toLocaleDateString("en-US", { month: "short", day: "numeric" })}. Bets are sized off at most $500 (anything above is banked profit), up to $25 each, $40 per player and $50 per game, 2 bets a game, with no more than half of the $500 riding at once. NFL live picks are tracked at $0 for now.${voids ? " A fair-price bet is one Kalshi settled at a set price instead of $1 or $0 (usually because the player was ruled out or left the game)." : ""}${best ? ` Best bet: ${esc(best.player)} ${best.line}+ ${statLabel(best.stat)} ${best.side.toUpperCase()} (${usd(best.pnl)}).` : ""}${worst && worst !== best && num(worst.pnl) < 0 ? ` Worst: ${esc(worst.player)} ${worst.line}+ ${statLabel(worst.stat)} ${worst.side.toUpperCase()} (${usd(worst.pnl)}).` : ""}</p>
     ${bankChart(points)}`;
 
     // nights
@@ -1141,6 +1149,7 @@ async function renderBank() {
       <table class="ledger"><thead><tr><th>Bet</th><th></th><th class="r hide-sm">Price</th><th class="r">Stake</th><th class="r">Result</th><th class="r">Bankroll</th></tr></thead><tbody>
       ${settled.slice().reverse().map((p) => `<tr><td><b>${esc(p.player)}</b><div class="sub">${info(p)}</div><div class="sub">${nightOf(p.ts)}</div></td><td><span class="side ${p.side}">${p.side.toUpperCase()}</span>${p.line}+ ${statLabel(p.stat)}${had(p)}</td><td class="r hide-sm">${cents(p.ask)}</td><td class="r">$${Math.round(p.stake)}</td><td class="r ${pcls(num(p.pnl))}" style="white-space:nowrap"><span class="hide-sm">${p.result === "scalar" ? "Fair price " : p.won ? "Won " : "Lost "}</span>${usd(p.pnl)}${p.result === "scalar" ? `<div class="sub">${voidNote(p)}</div>` : ""}</td><td class="r">$${after.get(p.ticker + p.side).toFixed(0)}</td></tr>`).join("") || `<tr><td colspan="6">Nothing settled yet.</td></tr>`}</tbody></table>`;
     main.innerHTML = h;
+    main.querySelectorAll("[data-blg]").forEach((b) => b.onclick = () => { store.set("props.bankLg", b.dataset.blg); renderBank(); });
   } catch (e) { main.innerHTML = errorBox(e); }
 }
 
