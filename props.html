@@ -861,6 +861,7 @@ async function renderScore() {
 
     main.innerHTML = h;
     if (typeof fillLessons === "function") { main.insertAdjacentHTML("beforeend", `<h2 class="sec" id="lessons-h">Lessons from settled bets <span>post-mortems, added up</span></h2><div id="lessons">${skeleton(3)}</div>`); fillLessons(); }
+    if (typeof fillPlayers === "function") { main.insertAdjacentHTML("beforeend", `<h2 class="sec">By player <span>every settled pick, $15 each</span></h2><div id="plb">${skeleton(4)}</div>`); fillPlayers(); }
     main.querySelectorAll("[data-rlg]").forEach((b) => b.onclick = () => { store.set("props.repLg", b.dataset.rlg); renderScore(); });
   } catch (e) { main.innerHTML = errorBox(e); }
 }
