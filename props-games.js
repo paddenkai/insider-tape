@@ -151,7 +151,7 @@ async function renderGame(lg, id) {
     <div class="strip">${pH != null ? `<div class="wp"><div class="lab"><span>${esc(ab(A))} ${Math.round((1 - pH) * 100)}%</span><span style="color:var(--ink-3);font-weight:600">${live ? "Live win chance" : "ESPN win chance"}</span><span>${esc(ab(H))} ${Math.round(pH * 100)}%</span></div><div class="bar"><i style="width:${(1 - pH) * 100}%;background:${vis(A.team.color, A.team.alternateColor)}"></i><i style="width:${pH * 100}%;background:${vis(H.team.color, H.team.alternateColor)}"></i></div></div>` : ""}
       ${pc ? `<span>Line <b>${esc(pc.details || "—")}</b></span>${pc.overUnder ? `<span>Total <b>${pc.overUnder}</b></span>` : ""}${pc.awayTeamOdds?.moneyLine != null ? `<span>Moneyline <b>${esc(ab(A))} ${fmtML(pc.awayTeamOdds.moneyLine)} / ${esc(ab(H))} ${fmtML(pc.homeTeamOdds?.moneyLine)}</b></span>` : ""}` : ""}
     </div></section>
-  <nav class="jump" aria-label="Sections"><a href="#s-props">Props &amp; bets</a><a href="#s-match">Matchup</a><a href="#s-dvp">Defense vs position</a><a href="#s-play">Players</a><a href="#s-h2h">Head to head</a><a href="#s-form">Form</a><a href="#s-inj">Injuries</a></nav>
+  <nav class="jump" aria-label="Sections"><a href="javascript:void 0" data-to="s-props">Props &amp; bets</a><a href="javascript:void 0" data-to="s-match">Matchup</a><a href="javascript:void 0" data-to="s-dvp">Defense vs position</a><a href="javascript:void 0" data-to="s-play">Players</a><a href="javascript:void 0" data-to="s-h2h">Head to head</a><a href="javascript:void 0" data-to="s-form">Form</a><a href="javascript:void 0" data-to="s-inj">Injuries</a></nav>
   <h2 class="sec" id="s-props">Props &amp; bets <span>Kalshi prices and what the bot did in this game</span></h2><div id="g-props">${skeleton(2)}</div>
   <h2 class="sec" id="s-match">Matchup <span>season numbers${teams?._at ? `, updated ${ago(teams._at)}` : ""}</span></h2>${matchupCard(lg, A, H, teams)}
   <h2 class="sec" id="s-dvp">Defense vs position <span>what each defense gives up, vs league average</span></h2>${dvpCards(lg, A, H, dvp)}
@@ -160,6 +160,12 @@ async function renderGame(lg, id) {
   <h2 class="sec" id="s-form">Form <span>last five games</span></h2>${formCard(sum, A, H)}
   <h2 class="sec" id="s-inj">Injuries</h2>${injuryCard(sum, A, H)}`;
   main.innerHTML = h;
+  // section buttons scroll in place (a "#s-…" link would change the route and bounce back to Games)
+  main.querySelectorAll(".jump a").forEach((a) => a.onclick = (e) => {
+    e.preventDefault();
+    const el = document.getElementById(a.dataset.to);
+    if (el) el.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+  });
   gameProps(lg, comp, A, H).then((x) => { const el = $("#g-props"); if (el) el.innerHTML = x; }).catch((e) => { const el = $("#g-props"); if (el) el.innerHTML = errorBox(e); });
   h2hPlayers(lg, A, H, players).then((x) => { const el = $("#g-h2hp"); if (el) el.innerHTML = x; }).catch(() => { const el = $("#g-h2hp"); if (el) el.innerHTML = `<p class="note">Couldn't load player history right now.</p>`; });
 }
