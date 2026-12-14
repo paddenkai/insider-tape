@@ -577,6 +577,15 @@ new MutationObserver(() => { clearTimeout(window.__pmT); window.__pmT = setTimeo
 async function fillLessons() {
   const el = $("#lessons");
   if (!el) return;
+  site("review").then((r) => {     // weekly learning loop (weekly_review.py on the Mac, Mondays)
+    if (!r || !$("#lessons-h")) return;
+    const ch = r.changes || [], notes = r.notes || [];
+    $("#lessons-h").insertAdjacentHTML("beforebegin", `<h2 class="sec">This week's review <span>what the bot re-learned ${r.ran ? "· " + ago(r.ran) : ""}</span></h2>
+      <div class="card">${ch.length ? `<ul class="rvl">${ch.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>` : `<p style="margin:0">No changes — not enough new evidence to move anything.</p>`}
+      ${notes.length ? `<p class="note">${notes.map(esc).join(" · ")}</p>` : ""}
+      ${r.postmortems && r.postmortems.avg_clv_c != null ? `<p class="note">Closing-line value over the window: <b>${r.postmortems.avg_clv_c >= 0 ? "+" : ""}${r.postmortems.avg_clv_c}¢</b> per bet.</p>` : ""}
+      <p class="note">Every Monday the bot refits its edge calibration and Kalshi's leans from its own record. A number only moves with enough evidence, at most halfway per week, inside fixed limits — and every change is logged so it can be undone.</p></div>`);
+  }).catch(() => {});
   try {
     const [pms, picks] = await Promise.all([rest("props_postmortems?select=ticker,side,tags,clv&limit=3000"),
       rest("props_pick_results?select=ticker,side,pnl,won,stake,ask&stake=gt.0&result=not.is.null&limit=3000")]);
