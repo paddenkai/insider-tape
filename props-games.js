@@ -151,7 +151,8 @@ async function renderGame(lg, id) {
     <div class="strip">${pH != null ? `<div class="wp"><div class="lab"><span>${esc(ab(A))} ${Math.round((1 - pH) * 100)}%</span><span style="color:var(--ink-3);font-weight:600">${live ? "Live win chance" : "ESPN win chance"}</span><span>${esc(ab(H))} ${Math.round(pH * 100)}%</span></div><div class="bar"><i style="width:${(1 - pH) * 100}%;background:${vis(A.team.color, A.team.alternateColor)}"></i><i style="width:${pH * 100}%;background:${vis(H.team.color, H.team.alternateColor)}"></i></div></div>` : ""}
       ${pc ? `<span>Line <b>${esc(pc.details || "—")}</b></span>${pc.overUnder ? `<span>Total <b>${pc.overUnder}</b></span>` : ""}${pc.awayTeamOdds?.moneyLine != null ? `<span>Moneyline <b>${esc(ab(A))} ${fmtML(pc.awayTeamOdds.moneyLine)} / ${esc(ab(H))} ${fmtML(pc.homeTeamOdds?.moneyLine)}</b></span>` : ""}` : ""}
     </div></section>
-  <nav class="jump" aria-label="Sections">${lg === "nba" ? `<a href="javascript:void 0" data-to="s-watch">Watch list</a>` : ""}<a href="javascript:void 0" data-to="s-props">Props &amp; bets</a><a href="javascript:void 0" data-to="s-match">Matchup</a><a href="javascript:void 0" data-to="s-dvp">Defense vs position</a><a href="javascript:void 0" data-to="s-play">Players</a><a href="javascript:void 0" data-to="s-h2h">Head to head</a><a href="javascript:void 0" data-to="s-form">Form</a><a href="javascript:void 0" data-to="s-inj">Injuries</a></nav>
+  <nav class="jump" aria-label="Sections">${lg === "nba" ? `<a href="javascript:void 0" data-to="s-read">Model's read</a><a href="javascript:void 0" data-to="s-watch">Watch list</a>` : ""}<a href="javascript:void 0" data-to="s-props">Props &amp; bets</a><a href="javascript:void 0" data-to="s-match">Matchup</a><a href="javascript:void 0" data-to="s-dvp">Defense vs position</a><a href="javascript:void 0" data-to="s-play">Players</a><a href="javascript:void 0" data-to="s-h2h">Head to head</a><a href="javascript:void 0" data-to="s-form">Form</a><a href="javascript:void 0" data-to="s-inj">Injuries</a></nav>
+  ${lg === "nba" ? `<h2 class="sec" id="s-read">The model's read <span>its own forecast for this matchup, before any Kalshi prices</span></h2><div id="g-read">${skeleton(3)}</div>` : ""}
   ${lg === "nba" ? `<h2 class="sec" id="s-watch">The bot's watch list <span>what it's hunting for in this game, and the price that triggers it</span></h2><div id="g-watch">${skeleton(2)}</div>` : ""}
   <h2 class="sec" id="s-props">Props &amp; bets <span>Kalshi prices and what the bot did in this game</span></h2><div id="g-props">${skeleton(2)}</div>
   <h2 class="sec" id="s-match">Matchup <span>season numbers${teams?._at ? `, updated ${ago(teams._at)}` : ""}</span></h2>${matchupCard(lg, A, H, teams)}
@@ -167,6 +168,7 @@ async function renderGame(lg, id) {
     const el = document.getElementById(a.dataset.to);
     if (el) el.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
   });
+  if (lg === "nba") modelRead(comp, A, H, players, dvp, teams, sum, pc).then((x) => { const el = $("#g-read"); if (el) el.innerHTML = x; }).catch((e) => { const el = $("#g-read"); if (el) el.innerHTML = `<div class="card note">Couldn't build the model's read: ${esc(e.message)}</div>`; });
   if (lg === "nba") watchList(comp, A, H).then((x) => { const el = $("#g-watch"); if (el) el.innerHTML = x; }).catch(() => { const el = $("#g-watch"); if (el) el.innerHTML = `<div class="card note">Couldn't load the watch list right now.</div>`; });
   gameProps(lg, comp, A, H).then((x) => { const el = $("#g-props"); if (el) el.innerHTML = x; }).catch((e) => { const el = $("#g-props"); if (el) el.innerHTML = errorBox(e); });
   h2hPlayers(lg, A, H, players).then((x) => { const el = $("#g-h2hp"); if (el) el.innerHTML = x; }).catch(() => { const el = $("#g-h2hp"); if (el) el.innerHTML = `<p class="note">Couldn't load player history right now.</p>`; });
@@ -688,4 +690,124 @@ async function fillPlayers() {
       <p class="note">A player's record is mostly luck at these sample sizes. When we split each player's picks into earlier and later halves, the best early players lost money later and the worst ones made money, so the bot doesn't size bets by player. Use this to spot players the model keeps misreading, then check their post-mortems.</p></div>`;
     $("#plbMore").onclick = () => { plbAll = !plbAll; fillPlayers(); };
   } catch (e) { el.innerHTML = `<div class="card note">Couldn't load player records. ${esc(e.message)}</div>`; }
+}
+
+
+// ======================================================================== THE MODEL'S READ (game page, NBA)
+// Pregame projections from the site's own data: per-minute rates (season 70% / last 10 games 30%) × minutes (last 10)
+// × how the opponent defends his position (betas validated on play-by-play: rebounds and assists move with matchup,
+// points barely, threes not at all). Odds of clearing a line come from how actual results spread around projections
+// across ~26,000 player-games (2025-26 and 2026-27).
+// Tested Dec 14 on 2,837 settled Kalshi props: on its own the model is LESS accurate than Kalshi's pregame price
+// (Brier .178 vs .167). Unders it liked lost; overs it liked by 10+ points ran +7¢ (66 props), 15+ points +30¢ (24),
+// too few to trust yet. So these are leans, shown with Kalshi's price when the Mac has it, not bets.
+const PROJ_CURVES = {"pts":{"edges":[3.15,4.62,5.92,7.13,8.41,9.68,11.16,12.74,14.66,17.32,21.23],"q":[[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.559,0.683,0.766,0.885,0.963,1.034,1.124,1.27,1.359,1.504,1.627,1.748,1.915,2.05,2.282,2.541,2.724,2.997,3.327,3.717,4.253,4.885,5.787,7.275,27.288],[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.433,0.46,0.483,0.512,0.55,0.608,0.673,0.746,0.802,0.887,0.941,1.032,1.118,1.198,1.3,1.372,1.466,1.561,1.652,1.769,1.87,2.002,2.153,2.316,2.522,2.81,3.117,3.59,4.395,9.488],[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.194,0.354,0.375,0.391,0.414,0.511,0.547,0.588,0.646,0.725,0.773,0.833,0.872,0.946,1.014,1.042,1.076,1.136,1.201,1.256,1.353,1.425,1.495,1.59,1.691,1.783,1.885,2.015,2.178,2.347,2.526,2.827,3.318,7.225],[0.0,0.0,0.0,0.0,0.0,0.164,0.293,0.311,0.327,0.431,0.455,0.484,0.575,0.613,0.65,0.709,0.748,0.789,0.833,0.878,0.936,0.988,1.017,1.098,1.152,1.199,1.273,1.319,1.376,1.435,1.507,1.586,1.665,1.766,1.869,1.974,2.114,2.312,2.581,2.957,5.657],[0.0,0.0,0.0,0.125,0.249,0.261,0.275,0.374,0.402,0.482,0.512,0.547,0.613,0.641,0.672,0.727,0.774,0.827,0.874,0.927,0.968,1.001,1.058,1.102,1.153,1.21,1.255,1.319,1.362,1.433,1.49,1.551,1.621,1.68,1.763,1.872,1.989,2.125,2.353,2.721,4.779],[0.0,0.0,0.0,0.217,0.228,0.315,0.336,0.416,0.443,0.518,0.552,0.587,0.643,0.679,0.71,0.762,0.804,0.849,0.89,0.932,0.955,0.997,1.04,1.067,1.131,1.165,1.222,1.264,1.312,1.364,1.406,1.479,1.551,1.63,1.692,1.775,1.929,2.081,2.231,2.48,5.255],[0.0,0.0,0.194,0.205,0.293,0.369,0.396,0.459,0.491,0.544,0.578,0.613,0.659,0.71,0.744,0.774,0.802,0.826,0.869,0.908,0.929,0.978,1.011,1.05,1.099,1.13,1.174,1.21,1.267,1.306,1.358,1.411,1.467,1.534,1.599,1.672,1.751,1.882,2.034,2.288,3.391],[0.0,0.164,0.239,0.267,0.352,0.417,0.48,0.512,0.557,0.59,0.63,0.672,0.71,0.745,0.791,0.811,0.849,0.88,0.903,0.949,0.97,1.002,1.037,1.064,1.103,1.138,1.181,1.215,1.243,1.286,1.34,1.389,1.44,1.497,1.553,1.611,1.697,1.788,1.902,2.143,3.256],[0.0,0.151,0.278,0.345,0.389,0.449,0.493,0.539,0.579,0.621,0.669,0.703,0.752,0.776,0.806,0.833,0.86,0.894,0.926,0.954,0.981,1.01,1.033,1.063,1.091,1.13,1.167,1.195,1.232,1.271,1.309,1.364,1.399,1.446,1.489,1.56,1.634,1.731,1.835,2.025,2.953],[0.0,0.185,0.299,0.366,0.407,0.475,0.53,0.578,0.604,0.643,0.672,0.705,0.732,0.757,0.795,0.82,0.856,0.882,0.914,0.941,0.963,0.989,1.016,1.047,1.075,1.105,1.143,1.169,1.208,1.246,1.283,1.318,1.353,1.403,1.442,1.492,1.577,1.673,1.788,1.984,3.274],[0.0,0.268,0.349,0.437,0.499,0.551,0.591,0.625,0.662,0.689,0.72,0.737,0.767,0.797,0.819,0.842,0.866,0.897,0.912,0.942,0.966,0.99,1.013,1.037,1.064,1.09,1.121,1.148,1.179,1.211,1.242,1.279,1.315,1.349,1.385,1.44,1.499,1.567,1.683,1.849,4.056],[0.0,0.266,0.402,0.476,0.537,0.592,0.638,0.668,0.704,0.727,0.748,0.773,0.8,0.823,0.84,0.858,0.879,0.897,0.917,0.935,0.954,0.974,0.993,1.015,1.035,1.052,1.071,1.096,1.114,1.139,1.171,1.201,1.23,1.258,1.28,1.319,1.379,1.425,1.499,1.63,2.325]]},"reb":{"edges":[1.44,1.99,2.44,2.86,3.27,3.7,4.18,4.72,5.35,6.23,7.73],"q":[[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.706,0.749,0.798,0.843,0.901,0.997,1.126,1.257,1.391,1.465,1.543,1.646,1.78,1.969,2.132,2.264,2.396,2.587,2.829,3.056,3.412,3.765,4.255,4.957,6.324,30.203],[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.503,0.513,0.527,0.544,0.558,0.571,0.583,0.6,0.617,0.639,0.666,1.016,1.046,1.084,1.122,1.163,1.203,1.26,1.33,1.537,1.626,1.708,1.804,1.906,2.046,2.175,2.363,2.637,2.926,3.279,3.807,7.489],[0.0,0.0,0.0,0.0,0.0,0.0,0.411,0.419,0.428,0.437,0.449,0.459,0.47,0.481,0.494,0.822,0.839,0.858,0.875,0.892,0.911,0.937,0.958,0.984,1.232,1.26,1.292,1.329,1.374,1.44,1.475,1.657,1.731,1.822,1.932,2.104,2.259,2.485,2.818,3.337,6.989],[0.0,0.0,0.0,0.0,0.0,0.356,0.364,0.372,0.382,0.39,0.398,0.406,0.703,0.715,0.727,0.738,0.753,0.768,0.786,0.8,0.817,1.068,1.091,1.113,1.137,1.159,1.188,1.216,1.417,1.466,1.511,1.555,1.606,1.776,1.847,1.953,2.13,2.327,2.574,3.048,5.762],[0.0,0.0,0.0,0.0,0.31,0.316,0.323,0.33,0.339,0.346,0.616,0.626,0.635,0.646,0.656,0.668,0.679,0.691,0.923,0.941,0.959,0.978,0.997,1.015,1.032,1.225,1.251,1.276,1.315,1.346,1.388,1.564,1.616,1.666,1.73,1.896,2.023,2.185,2.353,2.715,5.412],[0.0,0.0,0.0,0.273,0.279,0.287,0.295,0.301,0.542,0.552,0.562,0.572,0.579,0.588,0.6,0.611,0.821,0.837,0.851,0.866,0.882,0.896,0.913,1.097,1.116,1.134,1.158,1.182,1.217,1.378,1.416,1.458,1.498,1.65,1.716,1.795,1.938,2.041,2.256,2.596,4.961],[0.0,0.0,0.241,0.248,0.256,0.262,0.479,0.489,0.499,0.508,0.519,0.529,0.536,0.725,0.739,0.748,0.761,0.774,0.788,0.803,0.965,0.982,1.001,1.019,1.039,1.061,1.201,1.226,1.255,1.284,1.314,1.348,1.482,1.521,1.589,1.707,1.798,1.955,2.096,2.396,4.171],[0.0,0.0,0.218,0.227,0.236,0.431,0.445,0.457,0.466,0.478,0.646,0.658,0.675,0.69,0.702,0.713,0.855,0.873,0.889,0.902,0.921,0.939,1.049,1.08,1.101,1.124,1.149,1.177,1.277,1.316,1.342,1.386,1.42,1.521,1.589,1.665,1.773,1.886,2.089,2.326,3.623],[0.0,0.191,0.201,0.212,0.386,0.398,0.406,0.415,0.565,0.577,0.592,0.606,0.617,0.633,0.764,0.781,0.8,0.817,0.832,0.934,0.956,0.98,1.004,1.025,1.045,1.131,1.156,1.187,1.214,1.242,1.31,1.355,1.396,1.44,1.523,1.59,1.668,1.795,1.965,2.169,3.378],[0.0,0.168,0.184,0.341,0.359,0.372,0.502,0.52,0.544,0.644,0.667,0.685,0.702,0.717,0.732,0.747,0.831,0.856,0.875,0.901,0.92,0.97,1.003,1.028,1.048,1.073,1.099,1.139,1.192,1.238,1.287,1.315,1.377,1.431,1.468,1.522,1.632,1.721,1.875,2.159,3.356],[0.0,0.153,0.29,0.32,0.422,0.451,0.479,0.555,0.584,0.611,0.641,0.684,0.711,0.742,0.778,0.796,0.825,0.864,0.898,0.923,0.943,0.96,1.0,1.037,1.06,1.086,1.113,1.162,1.192,1.218,1.245,1.284,1.35,1.393,1.438,1.496,1.58,1.665,1.75,1.995,3.188],[0.0,0.256,0.37,0.451,0.484,0.519,0.572,0.605,0.628,0.663,0.692,0.721,0.748,0.768,0.794,0.826,0.858,0.885,0.91,0.94,0.966,0.987,1.008,1.031,1.059,1.085,1.107,1.129,1.153,1.183,1.224,1.252,1.289,1.326,1.374,1.424,1.479,1.534,1.631,1.782,3.16]]},"ast":{"edges":[0.56,0.85,1.14,1.39,1.66,1.96,2.35,2.82,3.39,4.21,5.59],"q":[[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,1.812,1.934,2.043,2.16,2.357,2.677,3.098,3.333,3.333,3.333,3.834,4.413,5.746,6.667,8.077,16.667],[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,1.204,1.249,1.282,1.318,1.351,1.395,1.452,1.504,1.556,1.614,1.68,1.76,2.445,2.606,2.813,3.083,3.374,3.719,4.27,5.121,10.799],[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.887,0.906,0.928,0.947,0.968,0.99,1.014,1.036,1.061,1.096,1.127,1.161,1.794,1.853,1.916,2.0,2.077,2.17,2.282,2.744,2.969,3.306,3.679,4.301,8.955],[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.724,0.733,0.744,0.76,0.771,0.784,0.797,0.81,0.823,0.835,0.852,0.871,1.455,1.488,1.527,1.567,1.599,1.643,1.681,1.72,2.176,2.263,2.359,2.47,2.614,3.082,3.786,7.015],[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.605,0.615,0.626,0.637,0.647,0.656,0.664,0.674,0.685,0.694,0.706,0.715,1.218,1.238,1.261,1.288,1.314,1.346,1.377,1.4,1.436,1.855,1.921,1.99,2.076,2.15,2.571,2.801,3.431,7.062],[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.516,0.524,0.532,0.541,0.548,0.558,0.57,0.579,0.588,0.597,1.022,1.04,1.057,1.083,1.105,1.129,1.149,1.166,1.183,1.203,1.557,1.603,1.64,1.691,1.743,1.777,2.084,2.209,2.322,2.634,2.999,6.95],[0.0,0.0,0.0,0.0,0.0,0.0,0.426,0.435,0.444,0.452,0.459,0.469,0.478,0.485,0.495,0.504,0.855,0.873,0.894,0.908,0.925,0.944,0.96,0.978,0.995,1.014,1.295,1.325,1.364,1.4,1.432,1.47,1.512,1.742,1.808,1.886,1.98,2.191,2.412,2.817,7.406],[0.0,0.0,0.0,0.0,0.0,0.363,0.37,0.379,0.387,0.396,0.405,0.413,0.422,0.721,0.737,0.752,0.765,0.783,0.8,0.816,0.833,0.849,1.091,1.117,1.146,1.17,1.205,1.231,1.257,1.43,1.481,1.525,1.567,1.617,1.688,1.861,1.971,2.14,2.347,2.669,4.846],[0.0,0.0,0.0,0.297,0.306,0.315,0.329,0.34,0.349,0.596,0.606,0.622,0.635,0.649,0.664,0.678,0.692,0.886,0.905,0.924,0.95,0.967,0.989,1.015,1.042,1.187,1.217,1.251,1.295,1.329,1.372,1.484,1.546,1.603,1.682,1.78,1.901,2.07,2.275,2.517,4.936],[0.0,0.0,0.238,0.256,0.267,0.278,0.291,0.491,0.508,0.524,0.544,0.565,0.58,0.72,0.742,0.775,0.795,0.817,0.841,0.866,0.885,0.984,1.016,1.046,1.08,1.113,1.145,1.191,1.244,1.295,1.344,1.408,1.449,1.506,1.599,1.689,1.784,1.946,2.131,2.355,4.386],[0.0,0.193,0.221,0.366,0.396,0.424,0.454,0.484,0.562,0.597,0.633,0.662,0.693,0.722,0.75,0.782,0.819,0.859,0.894,0.918,0.936,0.962,1.002,1.049,1.09,1.123,1.151,1.186,1.255,1.294,1.335,1.374,1.415,1.488,1.544,1.607,1.67,1.765,1.887,2.184,3.967],[0.0,0.17,0.313,0.374,0.456,0.497,0.527,0.571,0.614,0.638,0.667,0.691,0.71,0.747,0.776,0.807,0.831,0.857,0.882,0.903,0.933,0.967,0.997,1.022,1.06,1.082,1.111,1.139,1.177,1.214,1.242,1.278,1.318,1.359,1.413,1.469,1.547,1.612,1.747,1.945,3.926]]},"fg3":{"edges":[0.04,0.31,0.53,0.75,0.96,1.15,1.36,1.6,1.87,2.2,2.67],"q":[[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,20.0],[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,3.333,3.333,3.333,3.333,3.333,3.333,6.667,6.667,16.225],[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,1.956,2.0,2.084,2.184,2.261,2.403,2.541,2.686,2.936,3.162,4.135,4.768,5.736,6.976,13.896],[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,1.335,1.37,1.428,1.466,1.501,1.551,1.6,1.644,1.686,1.752,1.808,2.674,2.857,3.009,3.274,3.565,4.078,5.281,9.023],[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,1.053,1.076,1.092,1.112,1.125,1.143,1.162,1.184,1.213,1.245,1.275,1.314,2.108,2.185,2.248,2.308,2.419,2.525,2.652,3.386,3.663,4.488,10.0],[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.874,0.886,0.896,0.906,0.916,0.929,0.94,0.954,0.967,0.986,0.999,1.005,1.026,1.751,1.798,1.821,1.883,1.931,1.99,2.026,2.651,2.758,2.956,3.098,3.95,9.55],[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.744,0.75,0.76,0.769,0.779,0.792,0.802,0.813,0.826,0.837,0.851,0.863,1.487,1.515,1.539,1.568,1.6,1.634,1.667,1.709,2.224,2.316,2.436,2.524,3.035,3.445,8.073],[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.631,0.643,0.652,0.661,0.669,0.676,0.685,0.695,0.706,0.714,0.723,0.732,1.264,1.289,1.314,1.337,1.366,1.396,1.429,1.455,1.892,1.95,2.023,2.109,2.182,2.636,2.814,3.332,6.999],[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.537,0.544,0.55,0.557,0.563,0.571,0.58,0.588,0.597,0.604,0.612,0.619,1.081,1.094,1.111,1.127,1.143,1.163,1.182,1.202,1.225,1.246,1.641,1.687,1.733,1.787,1.841,2.18,2.309,2.449,2.945,4.766],[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.457,0.468,0.474,0.482,0.49,0.499,0.505,0.514,0.522,0.528,0.533,0.92,0.938,0.953,0.971,0.99,1.003,1.027,1.043,1.059,1.369,1.399,1.429,1.476,1.506,1.537,1.579,1.856,1.944,2.026,2.119,2.404,2.636,4.258],[0.0,0.0,0.0,0.0,0.0,0.38,0.389,0.4,0.406,0.417,0.425,0.434,0.443,0.449,0.756,0.773,0.789,0.803,0.82,0.834,0.852,0.869,0.887,0.9,1.129,1.159,1.199,1.227,1.258,1.294,1.333,1.511,1.575,1.636,1.712,1.773,1.936,2.105,2.259,2.614,4.019],[0.0,0.0,0.0,0.0,0.282,0.305,0.325,0.34,0.352,0.363,0.375,0.545,0.593,0.619,0.647,0.67,0.693,0.714,0.731,0.75,0.857,0.908,0.961,0.998,1.024,1.058,1.081,1.11,1.17,1.241,1.295,1.345,1.392,1.437,1.481,1.572,1.688,1.82,1.945,2.186,4.07]]}};
+const PROJ_BETA = { pts: 0.078, reb: 0.204, ast: 0.265, fg3: 0 };
+const PROJ_IX = { pts: 4, reb: 5, ast: 6, fg3: 7 };
+const PROJ_WORD = { pts: "points", reb: "rebounds", ast: "assists", fg3: "threes" };
+const LADDER = { pts: [10, 15, 20, 25, 30, 35, 40], reb: [4, 6, 8, 10, 12, 14], ast: [2, 4, 6, 8, 10, 12], fg3: [1, 2, 3, 4, 5] };
+const LEAN_GAP = 0.10;
+const posOf = (p) => /^C/.test(p.p || "") ? "C" : /^(G|PG|SG)/.test(p.p || "") ? "G" : "F";
+function projPlayer(p, oppDef) {
+  const log = (p.log || []).slice(-10);
+  const lm = log.reduce((a, g) => a + g[3], 0);
+  const mins = log.length >= 5 ? lm / log.length : p.min;
+  const out = { mins, f: {} };
+  for (const k of ["pts", "reb", "ast", "fg3"]) {
+    const season = p.min > 0 ? num(p[k]) / p.min : 0;
+    const recent = lm > 0 ? log.reduce((a, g) => a + g[PROJ_IX[k]], 0) / lm : season;
+    const c = oppDef && oppDef[posOf(p)] && oppDef[posOf(p)][k];
+    const f = c && c.x ? Math.pow(c.x, PROJ_BETA[k]) : 1;
+    out[k] = (0.7 * season + 0.3 * recent) * mins * f;
+    out.f[k] = { f, rk: c ? c.rk : null };
+  }
+  return out;
+}
+function probOver(k, proj, line) {
+  const C = PROJ_CURVES[k];
+  let b = 0;
+  while (b < C.edges.length && proj > C.edges[b]) b++;
+  const q = C.q[b];
+  return q.filter((r) => r * proj >= line - 1e-9).length / q.length;
+}
+async function modelRead(comp, A, H, players, dvp, teams, sum, pc) {
+  if (!players || !dvp) return `<div class="card note">The model's read needs the morning data job (season stats and defense vs position).</div>`;
+  const W = await site("watch").catch(() => null);
+  const a = A.team.abbreviation, h = H.team.abbreviation;
+  const code = W && Object.keys(W).find((k) => !k.startsWith("_") && codeHas(k, a) && codeHas(k, h));
+  const prices = new Map(((code && W[code].prices) || []).map(([n, k, l, m]) => [`${nkey(n)}|${k}|${l}`, m]));
+  const rows = [], outs = [];
+  for (const [t, opp] of [[A, H], [H, A]]) {
+    const ab = nv("nba", t.team.abbreviation), oppDef = dvp.teams?.[nv("nba", opp.team.abbreviation)];
+    const list = Object.entries(players).filter(([id, p]) => id !== "_at" && p.t === ab && p.gp >= 3 && p.min >= 12)
+      .sort((x, y) => y[1].min - x[1].min).slice(0, 9);
+    for (const [, p] of list) {
+      const st = injStatus(sum.injuries, p.n);
+      if (st && /out|doubtful/i.test(st)) { outs.push({ p, st, team: t }); continue; }
+      rows.push({ p, team: t, st, pr: projPlayer(p, oppDef) });
+    }
+  }
+  if (!rows.length) return `<div class="card note">No player numbers for this matchup yet.</div>`;
+  // game projection from team ratings
+  let game = "";
+  const ta = teams && teams[nv("nba", a)], th = teams && teams[nv("nba", h)];
+  if (ta && th && ta.pace && th.pace) {
+    const pace = (ta.pace + th.pace) / 2;
+    const sa = pace / 100 * (ta.ortg + th.drtg) / 2 - 1.2, sh = pace / 100 * (th.ortg + ta.drtg) / 2 + 1.2;
+    const tot = sa + sh, mar = sh - sa;
+    game = `<div class="sumrow" style="margin-bottom:12px"><div><b>${Math.round(sa)}–${Math.round(sh)}</b>projected score, ${esc(a)}–${esc(h)}</div>
+      <div><b>${tot.toFixed(0)}</b>projected total${pc && pc.overUnder ? `, line ${pc.overUnder}` : ""}</div>
+      <div><b>${mar >= 0 ? esc(h) : esc(a)} by ${Math.abs(mar).toFixed(1)}</b>projected margin${pc && pc.details ? `, line ${esc(pc.details)}` : ""}</div>
+      <div><b>${pace.toFixed(1)}</b>expected possessions</div></div>${outs.length ? `<p class="note" style="margin:-4px 0 12px">Score projection uses season team ratings, so it doesn't account for tonight's absences (${outs.map((o) => esc(o.p.n)).join(", ")}). The betting line does.</p>` : ""}`;
+  }
+  // best looks: overs only (the unders it liked lost in testing)
+  const looks = [];
+  for (const r of rows) for (const k of ["pts", "reb", "ast", "fg3"]) {
+    const avg = num(r.p[k]);
+    if (avg == null || (k === "fg3" && avg < 1) || (k === "ast" && avg < 2) || (k === "reb" && avg < 3)) continue;
+    for (const L of LADDER[k]) {
+      if (L <= avg * 0.75) continue;
+      const pm = probOver(k, r.pr[k], L);
+      if (pm < 0.35 || pm > 0.85) continue;
+      const mid = prices.get(`${nkey(r.p.n)}|${k}|${L}`);
+      looks.push({ r, k, L, pm, mid, edge: mid != null ? pm - mid : null, boost: r.pr[k] / Math.max(avg, 0.5) });
+    }
+  }
+  const priced = looks.filter((x) => x.mid != null);
+  let best;
+  if (priced.length) best = priced.sort((x, y) => y.edge - x.edge).slice(0, 6);
+  else {
+    const seen = new Set();
+    const score = (x) => (x.boost - 1) * Math.sqrt(num(x.r.p[x.k]) || 1) * (x.k === "pts" ? 1 : 1.6);
+    best = looks.filter((x) => x.pm >= 0.55 && x.pm <= 0.8 && !(x.k === "fg3" && x.L === 1)).sort((x, y) => score(y) - score(x))
+      .filter((x) => { const kk = x.r.p.n; if (seen.has(kk)) return false; seen.add(kk); return x.boost > 1.02; }).slice(0, 6);
+  }
+  const lookRow = (x) => {
+    const worth = Math.max(0.05, x.pm - LEAN_GAP);
+    const lean = x.mid != null && x.edge >= LEAN_GAP;
+    const why = x.r.pr.f[x.k].rk ? `${esc(nv("nba", (x.r.team === A ? H : A).team.abbreviation))} allows the ${ord(x.r.pr.f[x.k].rk)}-most ${PROJ_WORD[x.k]} to ${posOf(x.r.p) === "G" ? "guards" : posOf(x.r.p) === "C" ? "centers" : "forwards"}` : "";
+    return `<li><span class="side yes">${lean ? "LEAN" : "YES"}</span><div><b>${esc(x.r.p.n)} ${x.L}+ ${PROJ_WORD[x.k]}</b>
+      <small>Projects ${x.r.pr[x.k].toFixed(1)} (season ${num(x.r.p[x.k]).toFixed(1)}) in ~${Math.round(x.r.pr.mins)} min${why ? `. ${why}` : ""}</small></div>
+      <div class="wr"><b>${pctp(x.pm)}</b><span class="wst ${lean ? "hot" : ""}">${x.mid != null ? `Kalshi ${cents(x.mid)}${lean ? " · lean" : ""}` : `worth up to ${cents(worth)}`}</span></div></li>`;
+  };
+  // storylines: biggest matchup boosts / drops on main stats
+  const story = [];
+  for (const r of rows) for (const k of ["reb", "ast", "pts"]) {
+    const avg = num(r.p[k]); if (!avg || avg < (k === "pts" ? 10 : 3)) continue;
+    const d = r.pr[k] - avg; story.push({ r, k, d, rel: d / avg });
+  }
+  story.sort((x, y) => Math.abs(y.rel) - Math.abs(x.rel));
+  const st = story.slice(0, 4).map((x) => `<li><b>${esc(x.r.p.n)}</b>: projects <b>${x.r.pr[x.k].toFixed(1)} ${PROJ_WORD[x.k]}</b>, ${x.d >= 0 ? "up" : "down"} from his ${num(x.r.p[x.k]).toFixed(1)} average${x.r.pr.f[x.k].rk ? ` (${esc(nv("nba", (x.r.team === A ? H : A).team.abbreviation))} allows the ${ord(x.r.pr.f[x.k].rk)}-most ${PROJ_WORD[x.k]} to his position)` : ""}${Math.abs(x.r.pr.mins - x.r.p.min) >= 3 ? `, ${x.r.pr.mins > x.r.p.min ? "more" : "fewer"} minutes lately (${Math.round(x.r.pr.mins)} vs ${Math.round(x.r.p.min)})` : ""}.</li>`)
+    .concat(outs.map((o) => `<li><b>${esc(o.p.n)}</b> (${esc(o.team.team.abbreviation)}) is listed ${esc(o.st)}. He averages ${o.p.pts} points in ${o.p.min} minutes; those shots and minutes go to teammates.</li>`)).join("");
+  // projections table
+  const cell = (r, k) => { const v = r.pr[k], avg = num(r.p[k]) || 0, d = v - avg, big = Math.abs(d) >= Math.max(0.6, avg * 0.06);
+    return `<td class="r">${v.toFixed(1)}${big ? `<small class="${d > 0 ? "pos" : "neg"}"> ${d > 0 ? "▲" : "▼"}</small>` : ""}</td>`; };
+  const table = [A, H].map((t) => `<tr class="tm"><td colspan="6">${chip(t.team.abbreviation, t.team.color, t.team.alternateColor, "sm")} ${esc(t.team.displayName)}</td></tr>` +
+    rows.filter((r) => r.team === t).map((r) => `<tr><td><a href="${ppLink("nba", r.p.n)}">${esc(r.p.n)}</a>${r.st ? ` <span class="pill q">${esc(r.st)}</span>` : ""}</td><td class="r hide-sm">${Math.round(r.pr.mins)}</td>${cell(r, "pts")}${cell(r, "reb")}${cell(r, "ast")}${cell(r, "fg3")}</tr>`).join("")).join("");
+  return `${game}<div class="cols2"><div class="card"><div style="font-weight:800;margin-bottom:6px">Best looks</div><ul class="watch">${best.map(lookRow).join("") || `<li><div class="note">Nothing stands out for this matchup.</div></li>`}</ul>
+      <p class="note">${priced.length ? `Ranked by how far the model's odds sit above Kalshi's pregame price. LEAN = 10+ points above.` : `Kalshi hasn't posted this game's player props yet, so these are the model's biggest matchup boosts. "Worth up to" is the most it would pay: its odds minus a 10-point cushion.`} Overs only: in testing, the unders it liked lost money.</p></div>
+    <div class="card"><div style="font-weight:800;margin-bottom:6px">What it expects</div><ul class="rvl">${st}</ul></div></div>
+    <div class="card" style="margin-top:14px"><div style="font-weight:800;margin-bottom:6px">Projections</div><table class="hist proj"><thead><tr><th>Player</th><th class="r hide-sm">MIN</th><th class="r">PTS</th><th class="r">REB</th><th class="r">AST</th><th class="r">3PM</th></tr></thead><tbody>${table}</tbody></table>
+      <p class="note">▲▼ = projection differs from his season average (recent minutes, recent form, tonight's matchup).</p></div>
+    <p class="note">How much to trust this: tested on 2,837 settled Kalshi props this season, the model on its own was less accurate than Kalshi's pregame prices. The overs it liked by 10+ points did make money (+7¢ a bet), but on only 66 props. So these are leans to watch, not bets. The bot still only bets live, when the game gives it something Kalshi hasn't priced yet.</p>`;
 }

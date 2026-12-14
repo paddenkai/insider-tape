@@ -288,3 +288,8 @@ h2.sec[id] { scroll-margin-top: 64px; }
 .bystat { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--ink-3); margin: 10px 0 0; }
 .bystat b { color: var(--ink-2); }
 @media (max-width: 480px) { .plb li { grid-template-columns: minmax(0, 7.5em) 1fr auto; } .plb .v { min-width: 0; } }
+
+/* The model's read (game page) */
+table.proj tr.tm td { font-weight: 800; padding-top: 14px; border-bottom: 2px solid var(--rule); }
+table.proj td small { font-size: 10px; }
+.rvl li { line-height: 1.45; }
