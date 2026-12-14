@@ -258,3 +258,20 @@ h2.sec[id] { scroll-margin-top: 64px; }
 .pm > b { color: var(--ink); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; margin-right: 4px; }
 .pm .why { margin-top: 5px; }
 .rvl { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 14px; }
+
+/* By player (Model report) */
+.plb { list-style: none; margin: 0; padding: 0; }
+.plb li { display: grid; grid-template-columns: minmax(0, 11em) 1fr auto; gap: 10px; align-items: center; padding: 5px 0; font-size: 14px; }
+.plb li a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: none; font-weight: 600; }
+.plb li a:hover { text-decoration: underline; }
+.plb .track { position: relative; height: 14px; background: linear-gradient(var(--rule), var(--rule)) 50% 0 / 1px 100% no-repeat; }
+.plb .track i { position: absolute; top: 2px; bottom: 2px; border-radius: 3px; }
+.plb .track i.up { background: var(--buy); }
+.plb .track i.dn { background: var(--sell); }
+.plb .v { white-space: nowrap; font-size: 13px; color: var(--ink-3); text-align: right; min-width: 8.5em; font-variant-numeric: tabular-nums; }
+.plb .v b { margin-right: 4px; }
+.plb li.gap { height: 1px; padding: 0; margin: 8px 0; background: var(--rule); display: block; }
+.linkbtn { font: inherit; background: none; border: 0; padding: 0; color: var(--focus); text-decoration: underline; cursor: pointer; }
+.bystat { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--ink-3); margin: 10px 0 0; }
+.bystat b { color: var(--ink-2); }
+@media (max-width: 480px) { .plb li { grid-template-columns: minmax(0, 7.5em) 1fr auto; } .plb .v { min-width: 0; } }

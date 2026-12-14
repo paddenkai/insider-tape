@@ -478,12 +478,18 @@ async function ppOpp(lg, p, STATS, c1, c2) {
   return `<div class="oppbars" style="--tc:${vis(c1, c2)}">${rows.slice(0, 30).map(([o, v, n]) => `<div class="o"><b>${esc(o)}</b><div class="t"><i style="width:${(v / mx) * 100}%"></i><s style="left:${(avg / mx) * 100}%"></s></div><div class="v"><b>${v.toFixed(1)}</b> · ${n}g</div></div>`).join("")}</div><p class="note">Average ${lab} vs each team (black tick = his overall ${avg.toFixed(1)}). Few games per team — treat as color.</p>`;
 }
 async function ppBot(p) {
-  const r = await rest(`props_pick_results?select=*&player=eq.${encodeURIComponent(p.n)}&order=ts.desc&limit=200`);
+  const r = await rest(`props_pick_results?select=*&player=eq.${encodeURIComponent(p.n)}&order=ts.desc&limit=1000`);
   const model = `<p class="note"><a href="#/${/^KXNFL/.test((r[0] || {}).series || "") || p.p === "QB" || p.p === "WR" || p.p === "TE" || p.p === "RB" ? "n/" + encodeURIComponent(nkey(p.n)) : "p/" + encodeURIComponent(pkey(p.n))}">The model's view of him — quarter splits, hit rates →</a></p>`;
   if (!r.length) return `<p class="note">The bot hasn't priced a prop on him yet.</p>` + model;
   const bets = r.filter((x) => num(x.stake) > 0), done = bets.filter((x) => x.won != null);
   const w = done.filter((x) => x.won).length, pnl = done.reduce((a, x) => a + (num(x.pnl) || 0), 0);
-  return `<div class="sumrow" style="grid-template-columns:repeat(3,minmax(0,1fr))"><div><b>${r.length}</b>picks</div><div><b>${w}-${done.length - w}</b>bets W-L</div><div><b class="${pnl >= 0 ? "pos" : "neg"}">${usd(pnl)}</b>P&amp;L</div></div><ul class="botl">${r.slice(0, 8).map((x) => { const bet = num(x.stake) > 0, res = x.adj && x.adj.void ? ["Voided", ""] : x.result == null ? ["Pending", ""] : x.result === "scalar" ? ["Fair price", ""] : x.won ? [bet ? `Won ${usd(x.pnl)}` : "Would've won", "pos"] : [bet ? `Lost ${usd(x.pnl)}` : "Would've lost", "neg"];
+  const all = r.filter((x) => x.won != null && !(x.adj && x.adj.void)), aw = all.filter((x) => x.won).length;
+  const flat = all.reduce((a, x) => a + (num(x.pnl_flat) || 0), 0);
+  const bySt = {};
+  all.forEach((x) => { const k = statLabel(x.stat), g = bySt[k] || (bySt[k] = { n: 0, w: 0, f: 0 }); g.n++; g.w += x.won ? 1 : 0; g.f += num(x.pnl_flat) || 0; });
+  const stl = Object.entries(bySt).sort((a, b) => b[1].n - a[1].n).map(([k, g]) => `<span><b>${esc(k)}</b> ${g.w}-${g.n - g.w} <span class="${g.f >= 0 ? "pos" : "neg"}">${usd(g.f)}</span></span>`).join("");
+  return `<div class="sumrow" style="grid-template-columns:repeat(3,minmax(0,1fr))"><div><b>${aw}-${all.length - aw}</b>all picks W-L</div><div><b class="${flat >= 0 ? "pos" : "neg"}">${usd(flat)}</b>at $15 a pick</div><div><b class="${pnl >= 0 ? "pos" : "neg"}">${usd(pnl)}</b>money bets ${w}-${done.length - w}</div></div>
+    ${stl ? `<p class="bystat">${stl}</p>` : ""}${all.length && all.length < 20 ? `<p class="note">${all.length} settled picks is a small sample. Treat this as color, not a pattern.</p>` : ""}<ul class="botl">${r.slice(0, 8).map((x) => { const bet = num(x.stake) > 0, res = x.adj && x.adj.void ? ["Voided", ""] : x.result == null ? ["Pending", ""] : x.result === "scalar" ? ["Fair price", ""] : x.won ? [bet ? `Won ${usd(x.pnl)}` : "Would've won", "pos"] : [bet ? `Lost ${usd(x.pnl)}` : "Would've lost", "neg"];
     return `<li><span class="side ${x.side}">${x.side.toUpperCase()}</span><div><b>${x.line}+ ${esc(statLabel(x.stat))}</b><small>${bet ? `Bet $${Math.round(x.stake)}` : "Tracked"} @ ${cents(x.ask)} · model ${pctp(x.model_prob)} · ${new Date(x.ts).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</small></div><span class="${res[1]}">${res[0]}</span></li>`; }).join("")}</ul>${model}`;
 }
 
@@ -609,4 +615,41 @@ async function fillLessons() {
         ${avgClv == null ? `<p class="note">Not enough price history yet.</p>` : `<div class="sumrow" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div><b class="${avgClv >= 0 ? "pos" : "neg"}">${avgClv >= 0 ? "+" : "−"}${Math.abs(avgClv * 100).toFixed(1)}¢</b>avg price move our way, ~10 min after betting</div><div><b>${Math.round(pos / clvs.length * 100)}%</b>of ${clvs.length} bets moved our way</div></div>
         <p class="note">Closing-line value: when Kalshi's price for our side rises after we bet, the bet was good even if it lost. Over many bets, positive = real edge; negative = we're buying what the market is about to mark down.</p>`}</div></div>`;
   } catch (e) { el.innerHTML = errorBox(e); }
+}
+
+// ======================================================================== BY PLAYER (Model report)
+// Every settled pick grouped by player. Flat-$15 results so tracked picks count too. Dec 13 test: players' early records
+// didn't predict their later ones (best early → −15¢ a bet later, worst → +9.5¢), so this is for spotting problems,
+// not for sizing bets.
+let plbAll = false;
+async function fillPlayers() {
+  const el = $("#plb");
+  if (!el) return;
+  try {
+    const rows = await rest("props_pick_results?select=player,series,won,pnl_flat,stake,pnl,v:adj->void&result=in.(yes,no)&limit=20000");
+    const by = new Map();
+    for (const r of rows) {
+      if (r.v || r.won == null || !r.player) continue;
+      const g = by.get(r.player) || { n: 0, w: 0, flat: 0, bets: 0, pnl: 0, nfl: /^KXNFL/.test(r.series || "") };
+      g.n++; g.w += r.won ? 1 : 0; g.flat += num(r.pnl_flat) || 0;
+      if (num(r.stake) > 0) { g.bets++; g.pnl += num(r.pnl) || 0; }
+      by.set(r.player, g);
+    }
+    const list = [...by.entries()].filter(([, g]) => g.n >= 8).sort((a, b) => b[1].flat - a[1].flat);
+    if (list.length < 6) { el.innerHTML = `<div class="card note">Players show up here once they have 8+ settled picks.</div>`; return; }
+    const show = plbAll ? list : [...list.slice(0, 8), null, ...list.slice(-8)];
+    const mx = Math.max(...list.map(([, g]) => Math.abs(g.flat)), 1);
+    const row = (e) => {
+      if (!e) return `<li class="gap" aria-hidden="true"></li>`;
+      const [name, g] = e, w = Math.abs(g.flat) / mx * 50;
+      return `<li><a href="${ppLink(g.nfl ? "nfl" : "nba", name)}">${esc(name)}</a>
+        <span class="track"><i class="${g.flat >= 0 ? "up" : "dn"}" style="${g.flat >= 0 ? "left:50%" : `left:${50 - w}%`};width:${w}%"></i></span>
+        <span class="v"><b class="${g.flat >= 0 ? "pos" : "neg"}">${usd(g.flat)}</b> ${g.w}-${g.n - g.w}</span></li>`;
+    };
+    el.innerHTML = `<div class="card"><ul class="plb">${show.map(row).join("")}</ul>
+      <p class="note">Every settled pick at $15 each, money bets and tracked picks alike. Players with 8+ picks: ${list.length}. ${plbAll ? "" : "Showing the best 8 and worst 8."}
+      <button class="linkbtn" id="plbMore">${plbAll ? "Show best and worst only" : "Show all players"}</button></p>
+      <p class="note">A player's record is mostly luck at these sample sizes. When we split each player's picks into earlier and later halves, the best early players lost money later and the worst ones made money, so the bot doesn't size bets by player. Use this to spot players the model keeps misreading, then check their post-mortems.</p></div>`;
+    $("#plbMore").onclick = () => { plbAll = !plbAll; fillPlayers(); };
+  } catch (e) { el.innerHTML = `<div class="card note">Couldn't load player records. ${esc(e.message)}</div>`; }
 }
