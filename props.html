@@ -318,6 +318,8 @@ table.ledger { width: 100%; border-collapse: collapse; font-size: 14px; margin: 
 .ledger tr.open td { background: var(--gold-wash); }
 @media (max-width: 640px) { .bankhead { grid-template-columns: repeat(2, minmax(0, 1fr)); } .bankhead .main { grid-column: 1 / -1; } .ledger .hide-sm { display: none; } }
 /* model report charts */
+.kind.lock { background: var(--gold-wash); color: var(--gold); margin-right: 6px; }
+.locknote { color: var(--gold); margin-top: 4px; }
 .dbars { margin: 12px 0 4px; display: grid; gap: 6px; }
 .dbar { display: grid; grid-template-columns: minmax(96px, 30%) 1fr 1fr; align-items: center; gap: 0; }
 .dbar .lab { font-size: 14px; color: var(--ink); padding-right: 12px; text-align: right; line-height: 1.15; }
@@ -629,7 +631,7 @@ function pickRow(p) {
   const tag = voided
     ? `<span class="kind old">Voided · was $${Math.round(num(p.stake_raw))}</span>`
     : isBet
-    ? `<span class="kind bet">Bet $${Math.round(p.stake)}</span>${preBankroll(p) ? `<span class="kind old">first night</span>` : ""}`
+    ? `${p.adj && p.adj.lock ? `<span class="kind lock">🔒 Lock</span>` : ""}<span class="kind bet">Bet $${Math.round(p.stake)}</span>${preBankroll(p) ? `<span class="kind old">first night</span>` : ""}`
     : `<span class="kind trk">Tracked · $0</span>`;
   const res = voided
     ? `<div class="res p" style="font-size:15px">Voided</div><div class="sub">${esc(p.adj.void)}</div>`
@@ -643,7 +645,7 @@ function pickRow(p) {
   return `<li class="prop pick ${isBet ? "" : "tracked"}">
     <div class="pl"><div class="nm">${plink(p, p.player)}${court(p.oncourt)}</div><div class="ln"><span class="side ${p.side}">${p.side.toUpperCase()}</span>${p.line}+<small>${statLabel(p.stat)}</small></div><div>${tag}</div></div>
     <div class="sit">Had <b>${p.current}</b>, needed <b>${p.need}</b> with ${num(p.game_min_left).toFixed(0)} game min left (${periodLabel(p.period)})
-      <div>${p.season_avg != null ? `Season avg ${num(p.season_avg).toFixed(1)} · ` : ""}margin ${p.margin}${qf(p.qfactor)} · ${when(p.ts)}</div>${isNFL(p) ? nflNotes(p.adj, p.season_avg) : adjNotes(p.adj, p.season_avg)}</div>
+      <div>${p.season_avg != null ? `Season avg ${num(p.season_avg).toFixed(1)} · ` : ""}margin ${p.margin}${qf(p.qfactor)} · ${when(p.ts)}</div>${p.adj && p.adj.lock ? `<div class="locknote">Late-game lock: ${esc(p.adj.lock)}. Stats double-checked before betting.</div>` : (isNFL(p) ? nflNotes(p.adj, p.season_avg) : adjNotes(p.adj, p.season_avg))}</div>
     <div class="vs"><div class="nums"><span>Price<b>${cents(p.ask)}</b></span><span class="mdl">Model<b>${pctp(p.model_prob)}</b></span></div>${res}</div>
   </li>`;
 }
