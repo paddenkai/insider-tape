@@ -151,7 +151,8 @@ async function renderGame(lg, id) {
     <div class="strip">${pH != null ? `<div class="wp"><div class="lab"><span>${esc(ab(A))} ${Math.round((1 - pH) * 100)}%</span><span style="color:var(--ink-3);font-weight:600">${live ? "Live win chance" : "ESPN win chance"}</span><span>${esc(ab(H))} ${Math.round(pH * 100)}%</span></div><div class="bar"><i style="width:${(1 - pH) * 100}%;background:${vis(A.team.color, A.team.alternateColor)}"></i><i style="width:${pH * 100}%;background:${vis(H.team.color, H.team.alternateColor)}"></i></div></div>` : ""}
       ${pc ? `<span>Line <b>${esc(pc.details || "—")}</b></span>${pc.overUnder ? `<span>Total <b>${pc.overUnder}</b></span>` : ""}${pc.awayTeamOdds?.moneyLine != null ? `<span>Moneyline <b>${esc(ab(A))} ${fmtML(pc.awayTeamOdds.moneyLine)} / ${esc(ab(H))} ${fmtML(pc.homeTeamOdds?.moneyLine)}</b></span>` : ""}` : ""}
     </div></section>
-  <nav class="jump" aria-label="Sections"><a href="javascript:void 0" data-to="s-props">Props &amp; bets</a><a href="javascript:void 0" data-to="s-match">Matchup</a><a href="javascript:void 0" data-to="s-dvp">Defense vs position</a><a href="javascript:void 0" data-to="s-play">Players</a><a href="javascript:void 0" data-to="s-h2h">Head to head</a><a href="javascript:void 0" data-to="s-form">Form</a><a href="javascript:void 0" data-to="s-inj">Injuries</a></nav>
+  <nav class="jump" aria-label="Sections">${lg === "nba" ? `<a href="javascript:void 0" data-to="s-watch">Watch list</a>` : ""}<a href="javascript:void 0" data-to="s-props">Props &amp; bets</a><a href="javascript:void 0" data-to="s-match">Matchup</a><a href="javascript:void 0" data-to="s-dvp">Defense vs position</a><a href="javascript:void 0" data-to="s-play">Players</a><a href="javascript:void 0" data-to="s-h2h">Head to head</a><a href="javascript:void 0" data-to="s-form">Form</a><a href="javascript:void 0" data-to="s-inj">Injuries</a></nav>
+  ${lg === "nba" ? `<h2 class="sec" id="s-watch">The bot's watch list <span>what it's hunting for in this game, and the price that triggers it</span></h2><div id="g-watch">${skeleton(2)}</div>` : ""}
   <h2 class="sec" id="s-props">Props &amp; bets <span>Kalshi prices and what the bot did in this game</span></h2><div id="g-props">${skeleton(2)}</div>
   <h2 class="sec" id="s-match">Matchup <span>season numbers${teams?._at ? `, updated ${ago(teams._at)}` : ""}</span></h2>${matchupCard(lg, A, H, teams)}
   <h2 class="sec" id="s-dvp">Defense vs position <span>what each defense gives up, vs league average</span></h2>${dvpCards(lg, A, H, dvp)}
@@ -166,6 +167,7 @@ async function renderGame(lg, id) {
     const el = document.getElementById(a.dataset.to);
     if (el) el.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
   });
+  if (lg === "nba") watchList(comp, A, H).then((x) => { const el = $("#g-watch"); if (el) el.innerHTML = x; }).catch(() => { const el = $("#g-watch"); if (el) el.innerHTML = `<div class="card note">Couldn't load the watch list right now.</div>`; });
   gameProps(lg, comp, A, H).then((x) => { const el = $("#g-props"); if (el) el.innerHTML = x; }).catch((e) => { const el = $("#g-props"); if (el) el.innerHTML = errorBox(e); });
   h2hPlayers(lg, A, H, players).then((x) => { const el = $("#g-h2hp"); if (el) el.innerHTML = x; }).catch(() => { const el = $("#g-h2hp"); if (el) el.innerHTML = `<p class="note">Couldn't load player history right now.</p>`; });
 }
@@ -615,6 +617,40 @@ async function fillLessons() {
         ${avgClv == null ? `<p class="note">Not enough price history yet.</p>` : `<div class="sumrow" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div><b class="${avgClv >= 0 ? "pos" : "neg"}">${avgClv >= 0 ? "+" : "−"}${Math.abs(avgClv * 100).toFixed(1)}¢</b>avg price move our way, ~10 min after betting</div><div><b>${Math.round(pos / clvs.length * 100)}%</b>of ${clvs.length} bets moved our way</div></div>
         <p class="note">Closing-line value: when Kalshi's price for our side rises after we bet, the bet was good even if it lost. Over many bets, positive = real edge; negative = we're buying what the market is about to mark down.</p>`}</div></div>`;
   } catch (e) { el.innerHTML = errorBox(e); }
+}
+
+
+// ======================================================================== WATCH LIST (game page, NBA)
+// Built on the Mac by watchlist.py before tip: the bot's live model run on likely in-game situations. Each trigger is the
+// highest price at which the bot would take that side if the situation happens (every other betting rule still applies).
+async function watchList(comp, A, H) {
+  const a = A.team.abbreviation, h = H.team.abbreviation;
+  const W = await site("watch").catch(() => null);
+  const code = W && Object.keys(W).find((k) => !k.startsWith("_") && codeHas(k, a) && codeHas(k, h));
+  const g = code && W[code];
+  const pre = comp.status?.type?.state === "pre";
+  if (!g || !(g.items || []).length) return `<div class="card note">${pre ? "The watch list is built on game day once Kalshi lists this game's player props and the scanner is running. Check back a few hours before tip-off." : "No watch list was built for this game."}</div>`;
+  const tks = g.items.map((i) => i.ticker);
+  const since = new Date(Date.now() - 10 * 60000).toISOString();
+  const [board, picks] = await Promise.all([
+    pre ? [] : rest(`props_board?select=ticker,yes_ask,no_ask,current&ticker=in.(${tks.map((t) => `"${t}"`).join(",")})&updated_at=gte.${since}`).catch(() => []),
+    rest(`props_pick_results?select=ticker,side,ask,stake,won,result&ticker=in.(${tks.map((t) => `"${t}"`).join(",")})`).catch(() => []),
+  ]);
+  const B = new Map(board.map((b) => [b.ticker, b])), P = new Map(picks.map((p) => [p.ticker + "|" + p.side, p]));
+  const scen = { hot: "Hot first half", cold: "Cold first half", fouls: "Foul trouble", anytime: "Any time" };
+  const rows = g.items.map((it) => {
+    const pk = P.get(it.ticker + "|" + it.side), b = B.get(it.ticker);
+    const ask = b ? num(it.side === "yes" ? b.yes_ask : b.no_ask) : null;
+    let st = "";
+    if (pk) st = `<span class="wst took">${num(pk.stake) > 0 ? `Bet $${Math.round(pk.stake)}` : "Tracked"} at ${cents(pk.ask)}${pk.won != null ? (pk.won ? " · won" : " · lost") : ""}</span>`;
+    else if (ask != null) st = ask <= it.max ? `<span class="wst hot">In range now: ${cents(ask)}</span>` : `<span class="wst">Now ${cents(ask)}</span>`;
+    return `<li><span class="side ${it.side}">${it.side.toUpperCase()}</span>
+      <div><b>${esc(it.player)} ${it.side === "yes" ? `${it.line}+` : `under ${it.line}`} ${esc(it.word || statLabel(it.stat))}</b>
+        <small>${scen[it.scenario] || ""}: if he has ${esc(it.cond)}, the bot takes ${it.side.toUpperCase()} at ${cents(it.max)} or less. Model ${pctp(it.p)}, pregame price ${cents(it.side === "yes" ? it.now : 1 - it.now)}</small></div>
+      <div class="wr"><b>≤${cents(it.max)}</b>${st}</div></li>`;
+  }).join("");
+  return `<div class="card"><ul class="watch">${rows}</ul>
+    <p class="note">Before tip-off the bot's numbers sit close to Kalshi's, so it doesn't bet early. Its bets come from what happens in the game. This list runs its live model on likely situations and shows the price where each becomes a bet. All its other rules still apply in the moment (fresh data, enough contracts offered, per-game limits). Built ${ago(g.built)}.</p></div>`;
 }
 
 // ======================================================================== BY PLAYER (Model report)
