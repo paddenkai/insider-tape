@@ -526,3 +526,18 @@ function bankBreakdown(settled) {
     ${bars("Late-game locks vs model bets", groups((p) => p.adj && p.adj.lock ? "🔒 Locks" : "Model edges"))}
   </div>`;
 }
+
+// ======================================================================== REASONS on every pick
+// adj.why = [[reason, effect toward YES], …] from the bot's tested reasons; adj.conv = stake multiplier they earned.
+function whyHtml(a, side) {
+  if (!a || !Array.isArray(a.why) || !a.why.length) return "";
+  const sg = side === "no" ? -1 : 1;
+  const chips = a.why.map(([txt, e]) => {
+    const toward = side ? e * sg : e, cls = toward >= 0.02 ? "pro" : toward <= -0.02 ? "con" : "";
+    const pct = `${e >= 0 ? "+" : "−"}${Math.abs(Math.round(e * 100))}%`;
+    return `<span class="${cls}" title="${esc(side ? (cls === "pro" ? "Supports this bet" : cls === "con" ? "Works against this bet" : "Too small to count") : "")}">${cls === "pro" ? "▲" : cls === "con" ? "▼" : "•"} ${esc(txt)} <b>${pct}</b></span>`;
+  }).join("");
+  const c = num(a.conv);
+  const conv = c && side ? `<span class="cv ${c > 1 ? "pro" : c < 1 ? "con" : ""}">${c > 1 ? "Conviction" : c < 1 ? "Reasons disagree" : "Mixed reasons"} · ${c.toFixed(2).replace(/0$/, "")}× stake</span>` : "";
+  return `<div class="why">${conv}${chips}</div>`;
+}
