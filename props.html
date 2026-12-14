@@ -486,7 +486,7 @@ const pctp = (p) => p == null ? "—" : `${Math.round(num(p) * 100)}%`;
 const pts = (x) => x == null ? "—" : `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(Math.round(num(x) * 100))}`;
 const usd = (v, sign = true) => v == null ? "—" : `${sign ? (v > 0 ? "+" : v < 0 ? "−" : "") : ""}$${Math.abs(num(v)).toFixed(2)}`;
 const pcls = (x) => x == null ? "" : x >= 0 ? "pos" : "neg";
-const STAT = { points: "pts", rebounds: "reb", assists: "ast", three_points_made: "3PM", "PTS+REB+AST": "PRA",
+const STAT = { points: "pts", rebounds: "reb", assists: "ast", three_points_made: "3PM", "PTS+REB+AST": "PRA", "POI+REB+ASS": "PRA",
   passing_yards: "pass yds", rushing_yards: "rush yds", receiving_yards: "rec yds", rushing_receiving_yards: "rush+rec yds",
   receptions: "rec", passing_completions: "comp", passing_attempts: "pass att", rushing_attempts: "carries",
   passing_touchdowns: "pass TD", touchdowns: "TD" };
@@ -560,6 +560,18 @@ async function renderPulse() {
 
 // ---------- live board ----------
 let liveFilter = store.get("props.filter", "best");
+let liveSort = store.get("props.sort", "edge"), liveSide = store.get("props.side", "all"), liveStat = store.get("props.stat", "all");
+// sort keys for the live board (higher first unless noted)
+const LIVE_SORTS = {
+  edge: ["Best edge", (r) => (r.flagged_side ? 1e6 : 0) + r.best],
+  model: ["Model %", (r) => num(r.model_prob) ?? -1],
+  price: ["Kalshi price", (r) => num(r.yes_ask) ?? -1],
+  gap: ["Model vs price gap", (r) => Math.abs((num(r.model_prob) ?? 0) - (num(r.yes_ask) ?? 0))],
+  close: ["Closest to hitting", (r) => r.line ? num(r.current) / num(r.line) : 0],
+  need: ["Fewest needed", (r) => -(num(r.need) ?? 99)],
+  time: ["Most game left", (r) => num(r.min_left) ?? 0],
+  player: ["Player A–Z", null],
+};
 function gauge(market, model) {
   if (market == null || model == null) return "";
   const a = Math.min(market, model) * 100, b = Math.max(market, model) * 100;
@@ -590,7 +602,14 @@ async function renderLive(quiet) {
   const main = $("#main");
   if (!quiet) main.innerHTML = `<div class="controls"><span class="seg" role="group" aria-label="Which props">
     <button data-f="best" aria-pressed="${liveFilter === "best"}">Best edges</button><button data-f="picks" aria-pressed="${liveFilter === "picks"}">Picks only</button><button data-f="all" aria-pressed="${liveFilter === "all"}">All props</button></span></div><p class="blurb">Black tick = Kalshi's price for YES. The bar stretches to the model's chance: green when the model likes YES more than the market, red when it likes NO. Updates every 15 seconds.</p><div id="board">${skeleton(5)}</div>`;
+  if (!quiet) $("#main .controls").insertAdjacentHTML("beforeend", `<label class="sel">Sort <select id="liveSort">${Object.entries(LIVE_SORTS).map(([k, [l]]) => `<option value="${k}" ${k === liveSort ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+    <label class="sel">Side <select id="liveSide">${[["all", "Both"], ["yes", "YES edges"], ["no", "NO edges"]].map(([k, l]) => `<option value="${k}" ${k === liveSide ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+    <label class="sel">Stat <select id="liveStat"><option value="all">All stats</option></select></label>`);
   main.querySelectorAll(".seg button").forEach((b) => b.onclick = () => { liveFilter = b.dataset.f; store.set("props.filter", liveFilter); renderLive(); });
+  const onSel = (id, set) => { const el = $(id); if (el) el.onchange = () => { set(el.value); renderLive(true); }; };
+  onSel("#liveSort", (v) => { liveSort = v; store.set("props.sort", v); });
+  onSel("#liveSide", (v) => { liveSide = v; store.set("props.side", v); });
+  onSel("#liveStat", (v) => { liveStat = v; store.set("props.stat", v); });
   try {
     const since = new Date(Date.now() - 10 * 60000).toISOString();
     const [games, board] = await Promise.all([
@@ -599,6 +618,12 @@ async function renderLive(quiet) {
     ]);
     const el = $("#board");
     if (!el) return;
+    const ss = $("#liveStat");
+    if (ss) {   // stat menu = whatever is on the board right now (kept when the stat isn't live at the moment)
+      const sts = [...new Set(board.map((r) => statLabel(r.stat)))].sort();
+      if (liveStat !== "all" && !sts.includes(liveStat)) sts.unshift(liveStat);
+      ss.innerHTML = `<option value="all">All stats</option>${sts.map((s) => `<option ${s === liveStat ? "selected" : ""}>${esc(s)}</option>`).join("")}`;
+    }
     if (!games.length) {
       const [last] = await rest("props_games?select=*&order=updated_at.desc&limit=1");
       el.innerHTML = `<div class="empty"><h3>No games live right now</h3><p>The board fills in when an NBA game tips off and the scanner is running.${last ? ` Last game seen: ${esc(last.title || last.code)}, ${when(last.updated_at)}.` : ""}</p></div>`;
@@ -608,9 +633,13 @@ async function renderLive(quiet) {
     for (const g of games) {
       let rows = board.filter((r) => r.code === g.code).map((r) => ({ ...r, best: Math.max(num(r.edge_yes) ?? -1, num(r.edge_no) ?? -1) }));
       const total = rows.length, flagged = rows.filter((r) => r.flagged_side).length;
-      rows.sort((a, b) => (!!b.flagged_side - !!a.flagged_side) || b.best - a.best);
+      if (liveSide !== "all") rows = rows.filter((r) => r.flagged_side === liveSide || (!r.flagged_side && ((num(r.edge_yes) ?? -1) >= (num(r.edge_no) ?? -1) ? "yes" : "no") === liveSide && r.best > 0));
+      if (liveStat !== "all") rows = rows.filter((r) => statLabel(r.stat) === liveStat);
+      const key = (LIVE_SORTS[liveSort] || LIVE_SORTS.edge)[1];
+      rows.sort(key ? (a, b) => key(b) - key(a) : (a, b) => String(a.player).localeCompare(String(b.player)));
       if (liveFilter === "picks") rows = rows.filter((r) => r.flagged_side);
-      if (liveFilter === "best") rows = rows.filter((r) => r.flagged_side || r.best > 0.03).slice(0, 12);
+      if (liveFilter === "best") rows = rows.filter((r) => r.flagged_side || r.best > 0.03).slice(0, liveSort === "edge" ? 12 : 40);
+      if (!rows.length && (liveStat !== "all" || liveSide !== "all")) continue;   // filtered out entirely: hide the game
       const [away, home] = (g.title || g.code).split(" at ");
       const stale = g.data_age_s != null && g.data_age_s > 60;
       h += `<section class="game"><div class="gamehead">
@@ -620,7 +649,7 @@ async function renderLive(quiet) {
         <span class="n">${total} props · ${flagged} pick${flagged === 1 ? "" : "s"}<a class="gl" href="#/games">Matchup →</a></span></div>
         <ul class="tape">${rows.length ? rows.map(propRow).join("") : `<li class="empty"><p>${liveFilter === "picks" ? "No picks in this game yet." : "Nothing with an edge right now."}</p></li>`}</ul></section>`;
     }
-    el.innerHTML = h;
+    el.innerHTML = h || `<div class="empty"><h3>Nothing matches</h3><p>No live props for that stat / side right now. Change the filters above.</p></div>`;
   } catch (e) { const el = $("#board"); if (el) el.innerHTML = errorBox(e); }
 }
 
