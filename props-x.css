@@ -236,3 +236,8 @@ table.h2h { width: 100%; border-collapse: collapse; font-size: 14px; }
 .glog svg { min-width: 560px; }
 .card .seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 .card .seg button { white-space: nowrap; }
+.pools { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0 8px; }
+.pools div { background: var(--paper); border-radius: 8px; padding: 8px 10px; }
+.pools span { display: block; font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; font-weight: 750; color: var(--ink-3); }
+.pools b { font-size: 22px !important; display: inline !important; }
+.pools small { display: block; color: var(--ink-3); font-size: 11.5px; }
