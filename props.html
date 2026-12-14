@@ -580,6 +580,7 @@ function propRow(r) {
       <div>${r.season_avg != null ? `His average ${num(r.season_avg).toFixed(1)}` : ""}</div>${nflNotes(r.adj, r.season_avg)}` :
     `<div class="sit">Has <b>${r.current}</b>, needs <b>${r.need}</b> more · ~${num(r.exp_min_left).toFixed(0)} of his min left
       <div>${r.season_avg != null ? `Season avg ${num(r.season_avg).toFixed(1)}` : "No season average"}${qf(r.qfactor)}${r.fouls >= 4 ? ` · <span class="neg">${r.fouls} fouls</span>` : ""}</div>${adjNotes(r.adj, r.season_avg)}`}
+      ${typeof whyHtml === "function" ? whyHtml(r.adj, r.flagged_side) : ""}
       <div class="prog"><i style="width:${pctDone}%"></i></div></div>
     <div class="vs"><div class="nums"><span>Kalshi<b>${cents(r.yes_ask)}</b></span><span class="mdl">Model<b>${pctp(r.model_prob)}</b></span></div>
       ${gauge(num(r.yes_ask), num(r.model_prob))}${edgeTag}</div>
@@ -647,7 +648,7 @@ function pickRow(p) {
   return `<li class="prop pick ${isBet ? "" : "tracked"}">
     <div class="pl"><div class="nm">${plink(p, p.player)}${court(p.oncourt)}</div><div class="ln"><span class="side ${p.side}">${p.side.toUpperCase()}</span>${p.line}+<small>${statLabel(p.stat)}</small></div><div>${tag}</div></div>
     <div class="sit">Had <b>${p.current}</b>, needed <b>${p.need}</b> with ${num(p.game_min_left).toFixed(0)} game min left (${periodLabel(p.period)})
-      <div>${p.season_avg != null ? `Season avg ${num(p.season_avg).toFixed(1)} · ` : ""}margin ${p.margin}${qf(p.qfactor)} · ${when(p.ts)}</div>${p.adj && p.adj.lock ? `<div class="locknote">Late-game lock: ${esc(p.adj.lock)}. Stats double-checked before betting.</div>` : (isNFL(p) ? nflNotes(p.adj, p.season_avg) : adjNotes(p.adj, p.season_avg))}</div>
+      <div>${p.season_avg != null ? `Season avg ${num(p.season_avg).toFixed(1)} · ` : ""}margin ${p.margin}${qf(p.qfactor)} · ${when(p.ts)}</div>${p.adj && p.adj.lock ? `<div class="locknote">Late-game lock: ${esc(p.adj.lock)}. Stats double-checked before betting.</div>` : (isNFL(p) ? nflNotes(p.adj, p.season_avg) : adjNotes(p.adj, p.season_avg))}${typeof whyHtml === "function" ? whyHtml(p.adj, p.side) : ""}</div>
     <div class="vs"><div class="nums"><span>Price<b>${cents(p.ask)}</b></span><span class="mdl">Model<b>${pctp(p.model_prob)}</b></span></div>${res}</div>
   </li>`;
 }
