@@ -541,3 +541,63 @@ function whyHtml(a, side) {
   const conv = c && side ? `<span class="cv ${c > 1 ? "pro" : c < 1 ? "con" : ""}">${c > 1 ? "Conviction" : c < 1 ? "Reasons disagree" : "Mixed reasons"} · ${c.toFixed(2).replace(/0$/, "")}× stake</span>` : "";
   return `<div class="why">${conv}${chips}</div>`;
 }
+
+// ======================================================================== POST-MORTEMS
+// Settled money bets get a short "why it won / lost" from postmortem.py on the Mac. Rows that carry data-pm get it
+// filled in wherever they appear (Picks, Bankroll, player pages).
+const _pmSeen = new Set();
+async function attachPostmortems() {
+  const els = [...document.querySelectorAll("li[data-pm]:not([data-pmd])")];
+  if (!els.length) return;
+  els.forEach((e) => e.setAttribute("data-pmd", "1"));
+  const keys = [...new Set(els.map((e) => e.dataset.pm))].filter((k) => !_pmSeen.has(k));
+  const tks = [...new Set(keys.map((k) => k.split("|")[0]))];
+  const got = new Map();
+  for (let i = 0; i < tks.length; i += 80) {
+    const part = tks.slice(i, i + 80).map((t) => `"${encodeURIComponent(t)}"`).join(",");
+    try { (await rest(`props_postmortems?select=ticker,side,summary,tags,clv&ticker=in.(${part})`)).forEach((r) => got.set(r.ticker + "|" + r.side, r)); } catch {}
+  }
+  for (const e of els) {
+    const r = got.get(e.dataset.pm);
+    if (!r) continue;
+    const where = e.querySelector(".sit") || e;
+    where.insertAdjacentHTML("beforeend", pmHtml(r));
+  }
+}
+const PM_GOOD = new Set(["market agreed", "as planned", "got hot", "minutes long", "big finish"]);
+const PM_BAD = new Set(["minutes short", "left game", "went cold", "volume short", "production short", "market disagreed", "script flipped", "blowout", "foul trouble"]);
+function pmHtml(r) {
+  const tags = (r.tags || []).map((t) => `<span class="${PM_GOOD.has(t) ? "pro" : PM_BAD.has(t) ? "con" : ""}">${esc(t)}</span>`).join("");
+  return `<div class="pm"><b>Post-mortem</b> ${esc(r.summary)}${tags ? `<div class="why">${tags}</div>` : ""}</div>`;
+}
+new MutationObserver(() => { clearTimeout(window.__pmT); window.__pmT = setTimeout(attachPostmortems, 150); })
+  .observe(document.getElementById("main"), { childList: true, subtree: true });
+
+// Model report: which outcomes keep repeating, and does Kalshi's price move our way after we bet?
+async function fillLessons() {
+  const el = $("#lessons");
+  if (!el) return;
+  try {
+    const [pms, picks] = await Promise.all([rest("props_postmortems?select=ticker,side,tags,clv&limit=3000"),
+      rest("props_pick_results?select=ticker,side,pnl,won,stake,ask&stake=gt.0&result=not.is.null&limit=3000")]);
+    const P = new Map(picks.map((p) => [p.ticker + "|" + p.side, p]));
+    const rows = pms.map((m) => ({ ...m, p: P.get(m.ticker + "|" + m.side) })).filter((m) => m.p);
+    if (rows.length < 5) { el.innerHTML = `<div class="card note">Post-mortems start with bets settled from now on (older ones are backfilled with what's on record). Check back after a night or two.</div>`; return; }
+    const by = new Map();
+    for (const r of rows) for (const t of (r.tags || []).length ? r.tags : [r.p.won ? "won, nothing notable" : "lost, no cause on record"]) {
+      const g = by.get(t) || { n: 0, w: 0, pnl: 0 }; g.n++; g.w += r.p.won ? 1 : 0; g.pnl += num(r.p.pnl) || 0; by.set(t, g);
+    }
+    const list = [...by.entries()].sort((a, b) => b[1].n - a[1].n);
+    const mx = Math.max(...list.map(([, g]) => Math.abs(g.pnl)), 1);
+    const clvs = rows.filter((r) => r.clv != null).map((r) => num(r.clv));
+    const avgClv = clvs.length ? clvs.reduce((a, b) => a + b, 0) / clvs.length : null;
+    const pos = clvs.filter((c) => c > 0).length;
+    el.innerHTML = `<div class="cols2"><div class="card"><div style="font-weight:800;margin-bottom:4px">What happened, by cause</div><div class="dbars">${list.map(([k, g]) => {
+        const w = Math.max(2, Math.abs(g.pnl) / mx * 100);
+        return `<div class="dbar"><div class="lab">${esc(k)}<span>${g.n} bets · ${g.w}–${g.n - g.w}</span></div><div class="neg">${g.pnl < 0 ? `<i style="width:${w}%"></i><b>${usd(g.pnl)}</b>` : ""}</div><div class="pos">${g.pnl >= 0 ? `<i style="width:${w}%"></i><b>${usd(g.pnl)}</b>` : ""}</div></div>`;
+      }).join("")}</div><p class="note">A bet can have several causes. Patterns that repeat across many bets are what recalibration acts on — one result is mostly luck.</p></div>
+      <div class="card"><div style="font-weight:800;margin-bottom:8px">Did the market agree with us?</div>
+        ${avgClv == null ? `<p class="note">Not enough price history yet.</p>` : `<div class="sumrow" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div><b class="${avgClv >= 0 ? "pos" : "neg"}">${avgClv >= 0 ? "+" : "−"}${Math.abs(avgClv * 100).toFixed(1)}¢</b>avg price move our way, ~10 min after betting</div><div><b>${Math.round(pos / clvs.length * 100)}%</b>of ${clvs.length} bets moved our way</div></div>
+        <p class="note">Closing-line value: when Kalshi's price for our side rises after we bet, the bet was good even if it lost. Over many bets, positive = real edge; negative = we're buying what the market is about to mark down.</p>`}</div></div>`;
+  } catch (e) { el.innerHTML = errorBox(e); }
+}

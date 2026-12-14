@@ -476,7 +476,9 @@ async function rpc(fn, body) {
   return j;
 }
 async function rest(path) {
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, { headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` } });
+  const go = () => fetch(`${SUPABASE_URL}/rest/v1/${path}`, { headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` } });
+  let res = await go();
+  if (res.status >= 500) { await new Promise((r) => setTimeout(r, 900)); res = await go(); }   // a slow view can hiccup once
   if (!res.ok) throw new Error(`Couldn't load data (HTTP ${res.status}). Try refreshing.`);
   return res.json();
 }
@@ -674,7 +676,7 @@ function pickRow(p) {
     : isBet
       ? `<div class="res ${p.won ? "w" : "l"}">${p.won ? "Won" : "Lost"} ${usd(p.pnl)}</div>`
       : `<div class="res ${p.won ? "w" : "l"}" style="font-size:15px">${p.won ? "Would've won" : "Would've lost"}</div><div class="sub">${usd(p.pnl_flat)} at $15</div>`;
-  return `<li class="prop pick ${isBet ? "" : "tracked"}">
+  return `<li class="prop pick ${isBet ? "" : "tracked"}" ${isBet && p.result != null ? `data-pm="${esc(p.ticker)}|${p.side}"` : ""}>
     <div class="pl"><div class="nm">${plink(p, p.player)}${court(p.oncourt)}</div><div class="ln"><span class="side ${p.side}">${p.side.toUpperCase()}</span>${p.line}+<small>${statLabel(p.stat)}</small></div><div>${tag}</div></div>
     <div class="sit">Had <b>${p.current}</b>, needed <b>${p.need}</b> with ${num(p.game_min_left).toFixed(0)} game min left (${periodLabel(p.period)})
       <div>${p.season_avg != null ? `Season avg ${num(p.season_avg).toFixed(1)} · ` : ""}margin ${p.margin}${qf(p.qfactor)} · ${when(p.ts)}</div>${p.adj && p.adj.lock ? `<div class="locknote">Late-game lock: ${esc(p.adj.lock)}. Stats double-checked before betting.</div>` : (isNFL(p) ? nflNotes(p.adj, p.season_avg) : adjNotes(p.adj, p.season_avg))}${typeof whyHtml === "function" ? whyHtml(p.adj, p.side) : ""}</div>
@@ -854,6 +856,7 @@ async function renderScore() {
       ${daily.map((d) => `<tr><td>${new Date(d.day + "T12:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}</td><td class="r">${d.n}</td><td class="r">${pctf(d.wins / d.n)}</td><td class="r hide-sm ${pcls(num(d.flat))}">${usd(d.flat)}</td><td class="r ${pcls(num(d.sized))}">${d.sized == null ? "—" : usd(d.sized)}</td></tr>`).join("")}</tbody></table>`;
 
     main.innerHTML = h;
+    if (typeof fillLessons === "function") { main.insertAdjacentHTML("beforeend", `<h2 class="sec" id="lessons-h">Lessons from settled bets <span>post-mortems, added up</span></h2><div id="lessons">${skeleton(3)}</div>`); fillLessons(); }
     main.querySelectorAll("[data-rlg]").forEach((b) => b.onclick = () => { store.set("props.repLg", b.dataset.rlg); renderScore(); });
   } catch (e) { main.innerHTML = errorBox(e); }
 }
