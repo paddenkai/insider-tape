@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Weather desk</title>
+<meta name="description" content="Kalshi daily high temperature markets for 24 US cities: five forecast models, our odds for every range, and Kalshi's price.">
+<meta name="theme-color" content="#DCE8F1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23DCE8F1'/%3E%3Crect x='13' y='5' width='6' height='16' rx='3' fill='%2310233A'/%3E%3Ccircle cx='16' cy='23' r='5' fill='%23D2573A'/%3E%3C/svg%3E">
+<style>
+:root {
+  --sky: #DCE8F1; --sheet: #F6F9FB; --ink: #10233A; --ink-2: #4A5D72; --ink-3: #7D8EA0; --rule: #C3D3E0;
+  --price: #9DB4C8; --model: #10233A; --obs: #D2573A; --focus: #2F6DB5;
+  --t0: #2F6DB5; --t1: #6FA3D2; --t2: #B9D3E6; --t3: #EBCB9C; --t4: #E3955A; --t5: #C8452F;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --sky: #0E1A28; --sheet: #142335; --ink: #E4ECF4; --ink-2: #A4B5C7; --ink-3: #7489A0; --rule: #243A52;
+    --price: #3F5F7E; --model: #E4ECF4; --obs: #F08A6A; --focus: #8CB8EA; color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--sky); color: var(--ink); font: 400 16px/1.5 "Barlow Semi Condensed", system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+a { color: inherit; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 0 16px 64px; }
+.desknav { display: flex; gap: 4px; padding: 12px 0; overflow-x: auto; }
+.desknav a { text-decoration: none; padding: 6px 12px; border-radius: 999px; color: var(--ink-2); font-weight: 500; white-space: nowrap; }
+.desknav a[aria-current] { background: var(--ink); color: var(--sky); }
+header.top { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 8px 24px; padding: 16px 0 8px; }
+h1 { font: 700 clamp(40px, 7vw, 64px)/0.95 "Barlow Condensed", sans-serif; margin: 0; letter-spacing: -0.01em; }
+.updated { color: var(--ink-3); margin: 0; }
+.mode { margin: 8px 0 20px; color: var(--ink-2); max-width: 70ch; }
+.mode .rec { display: block; color: var(--ink); font-weight: 600; margin-top: 2px; }
+/* the strip: today's forecast high for every city, in its temperature color */
+.strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 3px; margin: 0 0 32px; }
+.strip a { display: block; text-decoration: none; padding: 10px 10px 8px; color: #0E1E30; min-height: 86px; }
+.strip a:first-child { border-radius: 10px 0 0 0; }
+.strip .deg { font: 700 34px/1 "Barlow Condensed", sans-serif; }
+.strip .nm { display: block; font-weight: 500; font-size: 14px; line-height: 1.15; margin-top: 6px; }
+.strip .so { display: block; font-size: 12px; opacity: 0.8; }
+.toggle { display: inline-flex; border: 1px solid var(--rule); border-radius: 999px; padding: 2px; margin: 0 0 16px; background: var(--sheet); }
+.toggle button { font: inherit; border: 0; background: none; color: var(--ink-2); padding: 4px 14px; border-radius: 999px; cursor: pointer; }
+.toggle button[aria-pressed="true"] { background: var(--ink); color: var(--sky); }
+.cities { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 16px; }
+.city { background: var(--sheet); border-radius: 4px 4px 14px 14px; padding: 16px 16px 12px; border-top: 6px solid var(--tc, var(--rule)); scroll-margin-top: 16px; }
+.city h2 { font: 600 26px/1.1 "Barlow Condensed", sans-serif; margin: 0; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.city h2 .fc { font-size: 30px; }
+.city .sub { color: var(--ink-2); font-size: 14px; margin: 2px 0 10px; }
+.city .sub b { color: var(--obs); font-weight: 600; }
+.models { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 13px; color: var(--ink-3); margin: 0 0 8px; padding: 0; list-style: none; }
+.models b { color: var(--ink-2); font-weight: 600; }
+svg.dist { width: 100%; height: auto; display: block; }
+svg.dist text { font: 500 12px "Barlow Semi Condensed", sans-serif; fill: var(--ink-2); }
+svg.dist .bar { fill: var(--price); }
+svg.dist .tick { stroke: var(--model); stroke-width: 3; }
+svg.dist .gap-big text.v { fill: var(--obs); font-weight: 600; }
+.legend { display: flex; gap: 16px; font-size: 13px; color: var(--ink-3); margin: 6px 0 0; }
+.legend i { display: inline-block; width: 12px; height: 10px; vertical-align: -1px; margin-right: 5px; background: var(--price); }
+.legend i.m { height: 3px; vertical-align: 3px; background: var(--model); }
+h2.sec { font: 600 30px/1.1 "Barlow Condensed", sans-serif; margin: 40px 0 8px; }
+.tablewrap { overflow-x: auto; background: var(--sheet); border-radius: 10px; }
+table.picks { width: 100%; border-collapse: collapse; font-size: 15px; }
+table.picks th, table.picks td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--rule); white-space: nowrap; }
+table.picks th { color: var(--ink-3); font-weight: 500; }
+table.picks .r { text-align: right; }
+.res-won { color: #2E7D4F; font-weight: 600; } .res-lost { color: var(--obs); font-weight: 600; }
+.empty { color: var(--ink-2); background: var(--sheet); padding: 16px; border-radius: 10px; max-width: 70ch; }
+.how { color: var(--ink-2); max-width: 70ch; }
+@media (max-width: 420px) { .cities { grid-template-columns: 1fr; } .strip { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 420px) { .desknav a { padding: 6px 9px; font-size: 15px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="nav"></div>
+  <header class="top">
+    <h1>Weather desk</h1>
+    <p class="updated" id="updated"></p>
+  </header>
+  <div id="mode"></div>
+  <div id="main"><p class="empty">Loading today's forecasts…</p></div>
+  <h2 class="sec">Tracked picks</h2>
+  <div id="picks"></div>
+  <h2 class="sec">How the model works</h2>
+  <p class="how">Five weather models (GFS, ECMWF, GEM, ICON and the National Blend) forecast each city's high. Hourly forecasts tend to miss the day's true peak, so each city's average miss over the last two months is added back, and that city's typical forecast error sets how wide the odds spread. For today, the airport's observed high so far sets a floor: the official high can't finish below it. Kalshi settles on the National Weather Service's daily climate report for one station per city.</p>
+</div>
+<script src="desks-common.js"></script>
+<script>
+document.getElementById("nav").innerHTML = deskNav("Weather");
+let DATA = null, DAY = "today";
+const RAMP = ["--t0", "--t1", "--t2", "--t3", "--t4", "--t5"];
+function tcolor(f) {   // cold → hot, by forecast high °F
+  const i = f == null ? 2 : f < 35 ? 0 : f < 48 ? 1 : f < 60 ? 2 : f < 72 ? 3 : f < 85 ? 4 : 5;
+  return getComputedStyle(document.documentElement).getPropertyValue(RAMP[i]).trim();
+}
+function dayOf(c) {
+  const days = c.days || [];
+  return DAY === "today" ? (days.find((d) => d.today) || days[0]) : (days.find((d) => !d.today && d.date > (days.find((x) => x.today) || {}).date) || days[days.length - 1]);
+}
+function distSVG(day) {
+  const bins = (day.bins || []).filter((b) => b.model != null);
+  if (!bins.length) return "";
+  const W = 320, rowH = 22, H = bins.length * rowH + 4, x0 = 92, x1 = W - 36;
+  const sx = (p) => x0 + p * (x1 - x0);
+  return `<svg class="dist" viewBox="0 0 ${W} ${H}" role="img" aria-label="Kalshi price and our model's odds for each temperature range">
+    ${bins.map((b, i) => {
+      const y = 2 + i * rowH, big = b.mid != null && Math.abs(b.model - b.mid) >= 0.1;
+      return `<g class="${big ? "gap-big" : ""}"><text x="0" y="${y + 15}">${esc(b.label)}</text>
+        ${b.mid != null ? `<rect class="bar" x="${x0}" y="${y + 4}" width="${Math.max(1, sx(b.mid) - x0)}" height="${rowH - 9}" rx="2"/>` : ""}
+        <line class="tick" x1="${sx(b.model)}" x2="${sx(b.model)}" y1="${y + 1}" y2="${y + rowH - 2}"/>
+        <text class="v" x="${W}" y="${y + 15}" text-anchor="end">${Math.round(b.model * 100)}</text></g>`;
+    }).join("")}</svg>`;
+}
+function render() {
+  const main = document.getElementById("main");
+  const cities = (DATA.board && DATA.board.cities) || [];
+  if (!cities.length) { main.innerHTML = emptyState(DATA.error); return; }
+  const strip = cities.map((c) => {
+    const d = dayOf(c); const so = d && d.obs && d.obs.max != null ? `${Math.round(d.obs.max)}° so far` : "";
+    return `<a href="#${c.cli}" style="background:${tcolor(d && d.mu)}"><span class="deg">${d ? Math.round(d.mu) : "–"}°</span>
+      <span class="nm">${esc(c.name)}</span>${DAY === "today" && so ? `<span class="so">${so}</span>` : ""}</a>`;
+  }).join("");
+  const cards = cities.map((c) => {
+    const d = dayOf(c); if (!d) return "";
+    const models = Object.entries(d.models || {}).map(([k, v]) => `<li>${k} <b>${Math.round(v)}°</b></li>`).join("");
+    const obs = d.today && d.obs && d.obs.max != null ? ` · <b>${Math.round(d.obs.max)}° so far</b>${d.obs.now != null ? `, ${Math.round(d.obs.now)}° now` : ""}` : "";
+    const date = new Date(d.date + "T12:00").toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" });
+    return `<section class="city" id="${c.cli}" style="--tc:${tcolor(d.mu)}">
+      <h2><span>${esc(c.name)}</span><span class="fc">${d.mu.toFixed(1)}°</span></h2>
+      <p class="sub">${date} · give or take ${d.sd.toFixed(1)}°${obs}</p>
+      <ul class="models">${models}</ul>
+      ${distSVG(d)}
+      <p class="legend"><span><i></i>Kalshi price</span><span><i class="m"></i>Our odds (number at right)</span></p>
+    </section>`;
+  }).join("");
+  main.innerHTML = `<div class="toggle" role="group" aria-label="Day">
+      <button type="button" data-day="today" aria-pressed="${DAY === "today"}">Today</button>
+      <button type="button" data-day="tomorrow" aria-pressed="${DAY === "tomorrow"}">Tomorrow</button></div>
+    <nav class="strip" aria-label="Forecast highs by city">${strip}</nav><div class="cities">${cards}</div>`;
+  main.querySelectorAll(".toggle button").forEach((b) => b.addEventListener("click", () => { DAY = b.dataset.day; render(); }));
+}
+async function load() {
+  DATA = await loadDesk("weather");
+  document.getElementById("updated").textContent = DATA.updated ? `Updated ${ago(DATA.updated)}` : "";
+  document.getElementById("mode").innerHTML = modeNote(DATA.board, DATA.picks, "weather");
+  document.getElementById("picks").innerHTML = picksTable(DATA.picks);
+  render();
+}
+load();
+setInterval(load, 5 * 60 * 1000);
+</script>
+</body>
+</html>
