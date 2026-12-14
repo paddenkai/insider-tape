@@ -1116,6 +1116,19 @@ async function renderPregame() {
 
 // ---------- bankroll ----------
 const BANK_START = 500;
+const POOLS_SINCE = "2026-12-14T02:50:00Z";   // when the $500 betting pool / profit pool split started (same as the bot)
+// betting pool takes every win and loss; anything above $500 is swept into the profit pool for good (no refill)
+function poolsOf(all) {
+  const done = all.filter((p) => p.result != null && !(p.adj && p.adj.void));
+  const at = (p) => p.settled_at || p.ts;
+  const pre = BANK_START + done.filter((p) => new Date(at(p)) < new Date(POOLS_SINCE)).reduce((a, p) => a + num(p.pnl), 0);
+  let betting = Math.min(pre, BANK_START), banked = Math.max(0, pre - BANK_START);
+  for (const p of done.filter((p) => new Date(at(p)) >= new Date(POOLS_SINCE)).sort((a, b) => new Date(at(a)) - new Date(at(b)))) {
+    betting += num(p.pnl);
+    if (betting > BANK_START) { banked += betting - BANK_START; betting = BANK_START; }
+  }
+  return { betting, banked };
+}
 const nightOf = (ts) => new Date(ts).toLocaleDateString("en-US", { timeZone: "America/Los_Angeles", weekday: "short", month: "short", day: "numeric" });
 const payout = (p) => { const c = num(p.stake) / num(p.ask); return c * (1 - num(p.ask)) - Math.ceil(0.07 * c * num(p.ask) * (1 - num(p.ask)) * 100) / 100; };
 function bankChart(points) {
@@ -1199,13 +1212,14 @@ async function renderBank() {
       <div class="main">${lg === "all"
         ? `<b class="${pcls(profit)}">$${bank.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b>${profit >= 0 ? "Up" : "Down"} ${usd(Math.abs(profit), false)} (${profit >= 0 ? "+" : "−"}${Math.abs(profit / BANK_START * 100).toFixed(1)}%) from the $${BANK_START} start`
         : `<b class="${pcls(profit)}">${usd(profit)}</b>from ${LGN} bets since the $${BANK_START} start · whole bankroll $${allBank.toFixed(2)}`}
-        ${lg === "all" ? `<div class="freebar" title="Free vs in play"><i class="fr" style="width:${bank > 0 ? free / bank * 100 : 0}%"></i><i class="ip" style="width:${bank > 0 ? Math.min(100, inPlay / bank * 100) : 0}%"></i></div>
-        <span class="pos">$${free.toFixed(0)} free</span> · ` : "<br>"}<span style="color:var(--gold)">$${inPlay.toFixed(0)} in play</span></div>
+        ${lg === "all" ? (() => { const P = poolsOf(all), fr = Math.max(0, P.betting - inPlay); return `<div class="pools"><div><span>Betting pool</span><b>$${P.betting.toFixed(2)}</b><small>of $${BANK_START}</small></div><div><span>Profit banked</span><b class="pos">$${P.banked.toFixed(2)}</b><small>never bet again</small></div></div>
+        <div class="freebar" title="Betting pool: free vs in play"><i class="fr" style="width:${fr / BANK_START * 100}%"></i><i class="ip" style="width:${Math.min(100, inPlay / BANK_START * 100)}%"></i></div>
+        <span class="pos">$${fr.toFixed(0)} free to bet</span> · `; })() : "<br>"}<span style="color:var(--gold)">$${inPlay.toFixed(0)} in play</span></div>
       <div><b>${settled.length ? `${wins}–${losses}` : "—"}</b>won–lost${voids ? ` · ${voids} fair-price` : ""}${open.length ? ` · ${open.length} open` : ""}</div>
       <div><b>$${Math.round(bet).toLocaleString()}</b>total bet</div>
       <div><b class="${pcls(profit)}">${settled.length ? `${profit >= 0 ? "+" : "−"}${Math.abs(profit / Math.max(1, settled.reduce((a, p) => a + num(p.stake), 0)) * 100).toFixed(1)}%` : "—"}</b>return per $ bet</div>
     </section>
-    <p class="rules">Paper money only. Started with $${BANK_START} on ${new Date(BANKROLL_SINCE).toLocaleDateString("en-US", { month: "short", day: "numeric" })}. Bets are sized off at most $500 (anything above is banked profit), up to $25 each, $40 per player and $50 per game, 2 bets a game, with no more than half of the $500 riding at once. NFL live picks are tracked at $0 for now.${voids ? " A fair-price bet is one Kalshi settled at a set price instead of $1 or $0 (usually because the player was ruled out or left the game)." : ""}${best ? ` Best bet: ${esc(best.player)} ${best.line}+ ${statLabel(best.stat)} ${best.side.toUpperCase()} (${usd(best.pnl)}).` : ""}${worst && worst !== best && num(worst.pnl) < 0 ? ` Worst: ${esc(worst.player)} ${worst.line}+ ${statLabel(worst.stat)} ${worst.side.toUpperCase()} (${usd(worst.pnl)}).` : ""}</p>
+    <p class="rules">Paper money only. Started with $${BANK_START} on ${new Date(BANKROLL_SINCE).toLocaleDateString("en-US", { month: "short", day: "numeric" })}. Since Dec 13 there are two pools: a <b>$500 betting pool</b> that every bet comes out of, and a <b>profit pool</b> — anything the betting pool makes above $500 is swept in and never bet again. No refill: after losses the bot bets smaller. All of the betting pool can be in play at once, but no more than $100 per game and $50 per player, up to $25 a bet.${voids ? " A fair-price bet is one Kalshi settled at a set price instead of $1 or $0 (usually because the player was ruled out or left the game)." : ""}${best ? ` Best bet: ${esc(best.player)} ${best.line}+ ${statLabel(best.stat)} ${best.side.toUpperCase()} (${usd(best.pnl)}).` : ""}${worst && worst !== best && num(worst.pnl) < 0 ? ` Worst: ${esc(worst.player)} ${worst.line}+ ${statLabel(worst.stat)} ${worst.side.toUpperCase()} (${usd(worst.pnl)}).` : ""}</p>
     ${bankChart(points)}`;
 
     // nights
