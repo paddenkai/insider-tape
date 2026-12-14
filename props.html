@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Prop Tape</title>
-<meta name="description" content="Paper-only scanner for Kalshi live NBA player props: live board, picks and scorecard.">
-<meta name="theme-color" content="#E9EEE6">
+<meta name="description" content="Kalshi NBA and NFL player props: tonight's games, matchups, defense vs position, player pages, live board and the paper-money bot.">
+<meta name="theme-color" content="#0B1D3A">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..900&display=swap" rel="stylesheet">
@@ -425,16 +425,18 @@ table.pl { width: 100%; border-collapse: collapse; font-size: 14.5px; margin: 6p
   nav.views .out { display: none; }
 }
 </style>
+<link rel="stylesheet" href="props-x.css">
 </head>
 <body>
 <header class="top wrap">
   <div class="bar">
-    <a class="brand" href="#/live" aria-label="Prop Tape home">
+    <a class="brand" href="#/games" aria-label="Prop Tape home">
       <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="currentColor"/><circle cx="16" cy="16" r="8.5" stroke="var(--paper)" stroke-width="2.6" fill="none"/><path d="M7.5 16h17M16 7.5v17" stroke="var(--paper)" stroke-width="2"/></svg>
       Prop Tape <span class="paper">Paper only</span>
     </a>
   </div>
   <nav class="views" aria-label="Views">
+    <a href="#/games" data-view="games">Games</a>
     <a href="#/live" data-view="live">Live</a>
     <a href="#/picks" data-view="picks">Picks <span class="n" id="picksN"></span></a>
     <a href="#/players" data-view="players">Players</a>
@@ -494,7 +496,7 @@ const isNFL = (r) => (r.adj && r.adj.sport === "nfl") || /^KXNFL/.test(r.series 
 // same normalization as nfl.py's norm_name (dots and dashes become spaces)
 const nkey = (n) => String(n || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[-.]/g, " ")
   .replace(/[^a-z ]/g, "").replace(/\b(jr|sr|ii|iii|iv|v)\b/g, "").split(/\s+/).filter(Boolean).join(" ");
-const plink = (r, name) => `<a href="#/${isNFL(r) ? "n" : "p"}/${encodeURIComponent(isNFL(r) ? nkey(name) : pkey(name))}" style="text-decoration:none">${esc(name)}</a>`;
+const plink = (r, name) => `<a href="#/pp/${isNFL(r) ? "nfl" : "nba"}/${encodeURIComponent(nkey(name))}" style="text-decoration:none">${esc(name)}</a>`;
 const NFL_UNIT = { passing_yards: "completions", passing_completions: "completions", passing_attempts: "attempts",
   rushing_yards: "carries", rushing_attempts: "carries", receiving_yards: "catches", receptions: "catches",
   rushing_receiving_yards: "touches", passing_touchdowns: "TD passes", touchdowns: "TDs" };
@@ -573,7 +575,7 @@ function propRow(r) {
         : `<span class="edge">Tracked ${r.flagged_side.toUpperCase()} ${pts(r.flagged_side === "yes" ? r.edge_yes : r.edge_no)} · $0</span>`)
     : best > 0 ? `<span class="edge ${side}">${side.toUpperCase()} edge ${pts(best)}</span>` : `<span class="edge">No edge</span>`;
   return `<li class="prop ${r.flagged_side ? "flag" : ""}">
-    <div class="pl"><div class="nm">${plink(r, r.player)}${court(r.oncourt)}</div><div class="ln">${r.line}+<small>${statLabel(r.stat)}</small></div></div>
+    <div class="pl"><div class="idrow">${typeof boardBadge === "function" ? boardBadge(r, r.player) : ""}<div><div class="nm">${plink(r, r.player)}${court(r.oncourt)}</div><div class="ln">${r.line}+<small>${statLabel(r.stat)}</small></div></div></div></div>
     ${isNFL(r) ? `<div class="sit">Has <b>${r.current}</b>, needs <b>${r.need}</b> more · ${nflSit(r)}
       <div>${r.season_avg != null ? `His average ${num(r.season_avg).toFixed(1)}` : ""}</div>${nflNotes(r.adj, r.season_avg)}` :
     `<div class="sit">Has <b>${r.current}</b>, needs <b>${r.need}</b> more · ~${num(r.exp_min_left).toFixed(0)} of his min left
@@ -614,7 +616,7 @@ async function renderLive(quiet) {
         <h2>${esc(g.title || g.code)}</h2>
         <span class="score">${g.away_points ?? 0}–${g.home_points ?? 0}</span>
         <span class="clock">${periodLabel(g.period)} ${esc(g.clock || "")}${stale ? ` · <span class="stale">Kalshi feed ${Math.round(g.data_age_s)}s behind</span>` : ""}</span>
-        <span class="n">${total} props · ${flagged} pick${flagged === 1 ? "" : "s"}</span></div>
+        <span class="n">${total} props · ${flagged} pick${flagged === 1 ? "" : "s"}<a class="gl" href="#/games">Matchup →</a></span></div>
         <ul class="tape">${rows.length ? rows.map(propRow).join("") : `<li class="empty"><p>${liveFilter === "picks" ? "No picks in this game yet." : "Nothing with an edge right now."}</p></li>`}</ul></section>`;
     }
     el.innerHTML = h;
@@ -1215,6 +1217,7 @@ async function renderBank() {
       running += pnl;
       return `<tr><td>${k}</td><td class="r">${ps.length}</td><td class="r">${st.length ? `${w}–${l}` : "—"}${ps.length - st.length ? ` <span class="sub">(${ps.length - st.length} open)</span>` : ""}</td><td class="r hide-sm">$${Math.round(ps.reduce((a, p) => a + num(p.stake), 0))}</td><td class="r ${pcls(pnl)}">${usd(pnl)}</td><td class="r">$${running.toFixed(0)}</td></tr>`;
     }).reverse();
+    if (typeof bankBreakdown === "function") h += bankBreakdown(settled);
     h += `<h2 class="sec">Night by night</h2>
       <table class="hist"><thead><tr><th>Night</th><th class="r">Bets</th><th class="r">W–L</th><th class="r hide-sm">Bet</th><th class="r">Profit</th><th class="r">Bankroll</th></tr></thead><tbody>${nightRows.join("") || `<tr><td colspan="6">No bets yet.</td></tr>`}</tbody></table>`;
 
@@ -1240,24 +1243,31 @@ function route() {
   clearInterval(timer);
   const [view, arg] = location.hash.replace(/^#\/?/, "").split("/");
   document.title = "Prop Tape";
+  const rest3 = location.hash.replace(/^#\/?/, "").split("/");
+  if ((view === "g" || view === "pp") && arg && rest3[2]) {
+    document.querySelectorAll("nav.views a[data-view]").forEach((a) => a.dataset.view === (view === "g" ? "games" : "players") ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
+    window.scrollTo(0, 0);
+    return view === "g" ? renderGame(arg, rest3[2]) : renderPP(arg, decodeURIComponent(rest3[2]));
+  }
   if ((view === "p" || view === "n") && arg) {
     document.querySelectorAll("nav.views a[data-view]").forEach((a) => a.dataset.view === "players" ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
     window.scrollTo(0, 0);
     return view === "n" ? renderNflPlayer(decodeURIComponent(arg)) : renderPlayer(decodeURIComponent(arg));
   }
-  if (!view) { location.hash = `#/${store.get("props.last", "live")}`; return; }
+  if (!view) { location.hash = `#/${store.get("props.last2", "games")}`; return; }
   document.querySelectorAll("nav.views a[data-view]").forEach((a) => a.dataset.view === view ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
   window.scrollTo(0, 0);
-  if (!["live", "picks", "players", "pre", "bank", "score"].includes(view)) { location.hash = "#/live"; return; }
-  store.set("props.last", view);
-  ({ live: renderLive, picks: renderPicks, players: renderPlayers, pre: renderPregame, bank: renderBank, score: renderScore })[view]();
+  if (!["games", "live", "picks", "players", "pre", "bank", "score"].includes(view)) { location.hash = "#/games"; return; }
+  store.set("props.last2", view);
+  ({ games: renderGames, live: renderLive, picks: renderPicks, players: renderPlayers, pre: renderPregame, bank: renderBank, score: renderScore })[view]();
   if (view === "live") timer = setInterval(() => { if (!document.hidden) { renderLive(true); renderPulse(); } }, 15000);
 }
 window.addEventListener("hashchange", route);
-route();
-renderPulse();
+// the games / matchup / player-page code (props-games.js) loads after this script
+window.addEventListener("DOMContentLoaded", () => { route(); renderPulse(); });
 setInterval(() => { if (!document.hidden) renderPulse(); }, 30000);
 rest("props_picks?select=ticker&limit=1000").then((r) => { if (r.length) $("#picksN").textContent = r.length; }).catch(() => {});
 </script>
+<script src="props-games.js"></script>
 </body>
 </html>
