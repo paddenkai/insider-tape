@@ -491,7 +491,7 @@ const pcls = (x) => x == null ? "" : x >= 0 ? "pos" : "neg";
 const STAT = { points: "pts", rebounds: "reb", assists: "ast", three_points_made: "3PM", "PTS+REB+AST": "PRA", "POI+REB+ASS": "PRA",
   passing_yards: "pass yds", rushing_yards: "rush yds", receiving_yards: "rec yds", rushing_receiving_yards: "rush+rec yds",
   receptions: "rec", passing_completions: "comp", passing_attempts: "pass att", rushing_attempts: "carries",
-  passing_touchdowns: "pass TD", touchdowns: "TD" };
+  passing_touchdowns: "pass TD", touchdowns: "TD", steals: "stl", blocks: "blk" };
 // Kalshi settles at a "fair price" (not $1/$0) when a player is ruled out or the game can't finish
 const voidNote = (p) => `YES paid ${Math.round(num(p.yes_value ?? 0.5) * 100)}¢`;
 const isNFL = (r) => (r.adj && r.adj.sport === "nfl") || /^KXNFL/.test(r.series || r.event_ticker || r.ticker || "");
