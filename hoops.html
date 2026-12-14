@@ -65,6 +65,52 @@ table.picks .r { text-align: right; }
 .res-won { color: #7FD49B; font-weight: 600; } .res-lost { color: var(--live); font-weight: 600; }
 .empty { color: var(--chalk-2); background: var(--panel); padding: 16px; border-radius: 12px; max-width: 70ch; }
 .how { color: var(--chalk-2); max-width: 70ch; }
+
+/* tabs + teams */
+.tabs { display: flex; gap: 6px; margin: 6px 0 4px; }
+.tabs a { text-decoration: none; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--line); color: var(--chalk-2); font-weight: 600; }
+.tabs a[aria-current] { background: var(--panel-2); color: var(--chalk); border-color: var(--maple); }
+.tfilters { display: flex; flex-wrap: wrap; gap: 10px; margin: 18px 0 12px; }
+.tfilters input, .tfilters select { font: inherit; background: var(--panel); color: var(--chalk); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; }
+.tfilters input { min-width: 220px; flex: 1 1 220px; max-width: 360px; }
+table.teams { width: 100%; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
+table.teams th, table.teams td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+table.teams th { color: var(--chalk-3); font-weight: 500; font-size: 14px; cursor: pointer; user-select: none; }
+table.teams th[aria-sort] { color: var(--maple-2); }
+table.teams th.l, table.teams td.l { text-align: left; }
+table.teams td.nm a { text-decoration: none; font-family: "Graduate", serif; font-size: 15px; }
+table.teams td.nm a:hover { text-decoration: underline; }
+.chip { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 8px; vertical-align: 0; background: var(--tc); }
+.pos { color: #7FD49B; } .neg { color: var(--live); }
+.thero { border-radius: 14px; padding: 18px 18px 16px; margin: 14px 0 6px; background: linear-gradient(90deg, var(--tc) 0 10px, var(--panel) 10px); }
+.thero h2 { font: 400 clamp(30px, 6vw, 48px)/1.05 "Graduate", serif; margin: 0 0 4px 8px; }
+.thero .sub { color: var(--chalk-2); margin: 0 0 0 8px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; margin: 14px 0 0 8px; }
+.tiles div { background: var(--panel-2); border-radius: 10px; padding: 10px 12px; color: var(--chalk-3); font-size: 13px; }
+.tiles b { display: block; color: var(--chalk); font: 700 26px/1.1 "Saira", sans-serif; font-stretch: 80%; }
+.tiles small { color: var(--maple-2); font-size: 12px; }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
+.card { background: var(--panel); border-radius: 12px; padding: 14px 16px; }
+.ff { list-style: none; margin: 0; padding: 0; }
+.ff li { display: grid; grid-template-columns: 9.5em 1fr 4em; gap: 10px; align-items: center; padding: 5px 0; font-size: 14px; color: var(--chalk-2); }
+.ff .track { position: relative; height: 10px; background: var(--panel-2); border-radius: 5px; }
+.ff .track i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 5px; background: var(--tc); }
+.ff .track s { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--chalk); }
+.ff .v { text-align: right; color: var(--chalk); font-variant-numeric: tabular-nums; }
+.ff .good { color: #7FD49B; } .ff .bad { color: var(--live); }
+.note { color: var(--chalk-3); font-size: 13px; margin: 8px 0 0; }
+svg.margins { width: 100%; height: auto; display: block; }
+.vsk { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.vsk div { background: var(--panel-2); border-radius: 10px; padding: 10px 12px; font-size: 13px; color: var(--chalk-3); }
+.vsk b { display: block; font: 700 24px/1.1 "Saira", sans-serif; font-stretch: 80%; color: var(--chalk); }
+table.glog { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+table.glog td, table.glog th { padding: 7px 8px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+table.glog th { color: var(--chalk-3); font-weight: 500; }
+table.glog .r { text-align: right; }
+table.glog .W { color: #7FD49B; font-weight: 700; } table.glog .L { color: var(--live); font-weight: 700; }
+.tag { font-size: 11px; color: var(--night); background: var(--maple-2); border-radius: 4px; padding: 1px 5px; margin-left: 6px; }
+a.tl { text-decoration: none; } a.tl:hover { text-decoration: underline; }
+.back { display: inline-block; margin: 12px 0 0; color: var(--chalk-2); text-decoration: none; }
 @media (max-width: 420px) { .live-grid { grid-template-columns: 1fr; } .sched .hide-sm { display: none; } }
 @media (max-width: 420px) { .desknav a { padding: 6px 9px; font-size: 15px; } }
 </style>
@@ -74,18 +120,74 @@ table.picks .r { text-align: right; }
 <div class="wrap">
   <div id="nav"></div>
   <header class="top"><h1>College hoops desk</h1><p class="updated" id="updated"></p></header>
+  <nav class="tabs" aria-label="College hoops views"><a href="#/games" data-t="games">Games</a><a href="#/teams" data-t="teams">Teams</a></nav>
   <div id="mode"></div>
   <div id="main"><p class="empty">Loading games…</p></div>
+  <div id="extra">
   <h2 class="sec">Tracked picks</h2>
   <div id="picks"></div>
   <h2 class="sec">How the model works</h2>
   <p class="how">Before tip-off, Kalshi's price says how much better one team is. Our model turns that into an expected margin, then follows the score: a lead is worth more the less time is left. Totals project the rest of the game from a blend of the usual college pace and tonight's pace. Tested on 894 games this season, Kalshi's live prices were as accurate as anything we built, so this desk watches and keeps score rather than betting.</p>
+  <p class="how">Team ratings use every Division I box score this season: points per 100 possessions on offense and defense, adjusted for who each team played and where. A team that beat the price has won more than Kalshi's pregame odds said it would.</p>
+  </div>
 </div>
 <script src="desks-common.js"></script>
 <script>
 document.getElementById("nav").innerHTML = deskNav("College hoops");
 const LIVE = ["inprogress", "in_progress", "live"];
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+let DESK = null, TEAMS = null, TEAMS_AT = null, NAMEIDX = null;
+const f1 = (x) => x == null ? "—" : Number(x).toFixed(1);
+let tSort = "adjEM", tDir = -1, tQuery = "", tConf = "";
+
+// ---------- team helpers ----------
+const norm = (s) => String(s || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase()
+  .replace(/st\./g, "state").replace(/saint/g, "st").replace(/&/g, "and").replace(/[^a-z ]/g, "").replace(/\s+/g, " ").trim();
+function lum(hex) {
+  const n = parseInt(String(hex || "777777").replace("#", ""), 16);
+  const c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+}
+function tcol(t) {   // a team color that shows up on navy
+  if (!t) return "#8193AF";
+  const a = "#" + (t.color || "8193AF"), b = "#" + (t.alt || "F2F4F7");
+  if (lum(a) > 0.09) return a;
+  if (lum(b) > 0.09 && lum(b) < 0.9) return b;
+  return "#B7C3D6";
+}
+function teamByName(name) {
+  if (!NAMEIDX || !name) return null;
+  const k = norm(name);
+  return NAMEIDX.get(k) || NAMEIDX.get(k.replace(/ state$/, " st")) || null;
+}
+function tl(name) {
+  const t = teamByName(name);
+  return t ? `<a class="tl" href="#/team/${t.id}">${esc(name)}</a>` : esc(name || "");
+}
+async function loadTeams() {
+  if (TEAMS) return TEAMS;
+  try {
+    const r = await rest("desk_state?desk=eq.hoops&key=eq.teams&select=data,updated_at");
+    if (r.length) {
+      TEAMS = r[0].data; TEAMS_AT = r[0].updated_at;
+      NAMEIDX = new Map();
+      Object.values(TEAMS.teams).forEach((t) => {
+        [t.name, `${t.name} ${t.mascot || ""}`, t.abbr].forEach((n) => n && !NAMEIDX.has(norm(n)) && NAMEIDX.set(norm(n), t));
+      });
+    }
+  } catch (e) { TEAMS = null; }
+  return TEAMS;
+}
+function ratingOdds(home, away, neutral) {   // our pregame odds from ratings, same formula as hoops_teams.py
+  if (!home || !away || !TEAMS) return null;
+  const pace = TEAMS.league.pace + (home.pace - TEAMS.league.pace) + (away.pace - TEAMS.league.pace);
+  const m = (home.adjEM - away.adjEM) * pace / 100 + (neutral ? 0 : 3);
+  const x = m / 11, t = 1 / (1 + 0.2316419 * Math.abs(x));
+  const d = 0.3989423 * Math.exp(-x * x / 2) * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
+  return x > 0 ? 1 - d : d;
+}
+
+// ---------- games ----------
 function periodText(g) {
   if (!g.period) return "";
   const p = g.period <= 2 ? (g.period === 1 ? "1st half" : "2nd half") : `OT${g.period > 3 ? g.period - 2 : ""}`;
@@ -93,14 +195,13 @@ function periodText(g) {
 }
 function liveBoard(g) {
   const [hs, as] = g.score || [0, 0];
-  const awayP = g.price != null ? 1 - g.price : null, awayM = g.model != null ? 1 - g.model : null;
   const gap = g.model != null && g.price != null ? Math.round((g.model - g.price) * 100) : null;
   const tots = (g.totals || []).filter((t) => t.mid != null).slice(0, 6)
-    .map((t) => `<span>Over ${t.line} <b>${cents(t.mid)}</b> · ours ${pct(t.model)}</span>`).join("");
+    .map((t) => `<span>Over ${t.line} <b>${cents(t.mid)}</b>, ours ${pct(t.model)}</span>`).join("");
   return `<article class="board">
     <div class="meta"><span>${esc(g.network || "")}</span><span class="clock">${esc(periodText(g))}</span></div>
-    <div class="team ${as > hs ? "lead" : ""}"><span class="nm">${esc(g.away || "")}</span><span class="sc">${as}</span></div>
-    <div class="team ${hs > as ? "lead" : ""}"><span class="nm">${esc(g.home || "")}</span><span class="sc">${hs}</span></div>
+    <div class="team ${as > hs ? "lead" : ""}"><span class="nm">${tl(g.away)}</span><span class="sc">${as}</span></div>
+    <div class="team ${hs > as ? "lead" : ""}"><span class="nm">${tl(g.home)}</span><span class="sc">${hs}</span></div>
     <div class="odds"><span>${esc(g.home || "Home")} to win: Kalshi <b>${cents(g.price)}</b></span>
       <span>Ours <b>${pct(g.model)}</b></span>${gap != null && Math.abs(gap) >= 5 ? `<span class="gap">${gap > 0 ? "+" : "−"}${Math.abs(gap)} pts</span>` : ""}</div>
     ${probChart(g.hist, { w: 560, h: 150, priceColor: css("--maple"), modelColor: css("--chalk"), grid: css("--line"), label: `${g.home} win chance during the game` })}
@@ -109,7 +210,7 @@ function liveBoard(g) {
     ${g.last_play ? `<p class="last">${esc(g.last_play)}</p>` : ""}
   </article>`;
 }
-function render(d) {
+function renderGames(d) {
   const main = document.getElementById("main");
   const games = (d.board && d.board.games) || [];
   if (!games.length) { main.innerHTML = emptyState(d.error); return; }
@@ -118,21 +219,120 @@ function render(d) {
   const fin = games.filter((g) => !LIVE.includes(g.status) && g.score);
   let h = live.length ? `<h2 class="sec">Live now</h2><div class="live-grid">${live.map(liveBoard).join("")}</div>`
     : `<p class="empty">No games on right now. Live scoreboards appear here once games tip off.</p>`;
-  if (up.length) h += `<h2 class="sec">Coming up</h2><div class="tablewrap"><table class="sched"><thead><tr><th>Game</th><th class="hide-sm">Tip-off</th><th class="r">Home to win</th></tr></thead><tbody>
-    ${up.map((g) => `<tr><td class="m">${esc(g.away)} at ${esc(g.home)}</td><td class="hide-sm">${localTime(g.start)}</td><td class="r">${cents(g.price ?? g.p0)}</td></tr>`).join("")}</tbody></table></div>`;
+  if (up.length) h += `<h2 class="sec">Coming up</h2><div class="tablewrap"><table class="sched"><thead><tr><th>Game</th><th class="hide-sm">Tip-off</th><th class="r">Home to win: Kalshi</th><th class="r">Our ratings</th></tr></thead><tbody>
+    ${up.map((g) => { const o = ratingOdds(teamByName(g.home), teamByName(g.away), false);
+      return `<tr><td class="m">${tl(g.away)} at ${tl(g.home)}</td><td class="hide-sm">${localTime(g.start)}</td><td class="r">${cents(g.price ?? g.p0)}</td><td class="r">${pct(o)}</td></tr>`; }).join("")}</tbody></table></div>`;
   if (fin.length) h += `<h2 class="sec">Final</h2><div class="tablewrap"><table class="sched"><tbody>
-    ${fin.map((g) => `<tr><td class="m">${esc(g.away)} ${g.score[1]}, ${esc(g.home)} ${g.score[0]}</td><td class="r">Pregame ${cents(g.p0)} home</td></tr>`).join("")}</tbody></table></div>`;
+    ${fin.map((g) => `<tr><td class="m">${tl(g.away)} ${g.score[1]}, ${tl(g.home)} ${g.score[0]}</td><td class="r">Pregame ${cents(g.p0)} home</td></tr>`).join("")}</tbody></table></div>`;
   main.innerHTML = h;
 }
-async function load() {
-  const d = await loadDesk("hoops");
-  document.getElementById("updated").textContent = d.updated ? `Updated ${ago(d.updated)}` : "";
-  document.getElementById("mode").innerHTML = modeNote(d.board, d.picks, "college hoops");
-  document.getElementById("picks").innerHTML = picksTable(d.picks);
-  render(d);
+
+// ---------- teams index ----------
+const TCOLS = [["rank", "Rk"], ["name", "Team", "l"], ["confName", "Conf", "l"], ["w", "W-L"], ["adjEM", "Rating"], ["adjO", "Offense"], ["adjD", "Defense"], ["pace", "Pace"], ["above", "vs Kalshi"]];
+function renderTeams() {
+  const main = document.getElementById("main");
+  if (!TEAMS) { main.innerHTML = `<p class="empty">Team profiles appear after the Mac's daily college hoops build runs (hoops_teams.py).</p>`; return; }
+  const all = Object.values(TEAMS.teams).filter((t) => t.gp >= 5);
+  const confs = [...new Set(all.map((t) => t.confName).filter(Boolean))].sort();
+  const val = (t, k) => k === "above" ? (t.vsK || {}).above ?? -99 : k === "rank" ? (t.rk || {}).adjEM ?? 999 : k === "w" ? t.w / Math.max(t.gp, 1) : t[k];
+  let rows = all.filter((t) => (!tConf || t.confName === tConf) && (!tQuery || norm(`${t.name} ${t.mascot} ${t.abbr}`).includes(norm(tQuery))));
+  rows.sort((a, b) => { const x = val(a, tSort), y = val(b, tSort); return (typeof x === "string" ? x.localeCompare(y) : x - y) * tDir; });
+  main.innerHTML = `<div class="tfilters"><input type="search" id="tq" placeholder="Find a team" value="${esc(tQuery)}" aria-label="Find a team">
+      <select id="tc" aria-label="Conference"><option value="">All conferences</option>${confs.map((c) => `<option ${c === tConf ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></div>
+    <div class="tablewrap"><table class="teams"><thead><tr>${TCOLS.map(([k, l, c]) => `<th class="${c || ""}" data-k="${k}" ${k === tSort ? `aria-sort="${tDir > 0 ? "ascending" : "descending"}"` : ""}>${l}</th>`).join("")}</tr></thead><tbody>
+    ${rows.map((t) => `<tr><td>${(t.rk || {}).adjEM ?? ""}</td><td class="l nm" style="--tc:${tcol(t)}"><span class="chip"></span><a href="#/team/${t.id}">${esc(t.name)}</a>${t.rank && t.rank <= 25 ? `<span class="tag">AP ${t.rank}</span>` : ""}</td>
+      <td class="l">${esc(t.confName || "")}</td><td>${t.w}-${t.l}</td><td><b>${t.adjEM > 0 ? "+" : ""}${f1(t.adjEM)}</b></td><td>${f1(t.adjO)}</td><td>${f1(t.adjD)}</td><td>${f1(t.pace)}</td>
+      <td class="${(t.vsK || {}).above >= 0 ? "pos" : "neg"}">${(t.vsK || {}).n ? `${t.vsK.above > 0 ? "+" : ""}${t.vsK.above.toFixed(1)}` : "—"}</td></tr>`).join("")}</tbody></table></div>
+    <p class="note">${all.length} teams with 5+ games. Rating = offense minus defense, points per 100 possessions against an average opponent. Defense: lower is better. vs Kalshi = wins minus what Kalshi's pregame prices expected. Built ${ago(TEAMS.built)}.</p>`;
+  const q = document.getElementById("tq");
+  q.addEventListener("input", () => { tQuery = q.value; const pos = q.selectionStart; renderTeams(); const n = document.getElementById("tq"); n.focus(); n.setSelectionRange(pos, pos); });
+  document.getElementById("tc").addEventListener("change", (e) => { tConf = e.target.value; renderTeams(); });
+  main.querySelectorAll("th[data-k]").forEach((th) => th.addEventListener("click", () => {
+    const k = th.dataset.k; tDir = tSort === k ? -tDir : (k === "adjD" || k === "rank" || k === "name" || k === "confName" ? 1 : -1); tSort = k; renderTeams();
+  }));
 }
-load();
-setInterval(load, 30 * 1000);
+
+// ---------- one team ----------
+function marginSVG(log, color) {
+  if (!log.length) return "";
+  const W = 640, H = 170, pad = 6, mid = H / 2, mx = Math.max(10, ...log.map((g) => Math.abs(g.pf - g.pa)));
+  const bw = (W - pad * 2) / log.length;
+  return `<svg class="margins" viewBox="0 0 ${W} ${H}" role="img" aria-label="Margin in each game">
+    <line x1="0" x2="${W}" y1="${mid}" y2="${mid}" stroke="${css("--line")}"/>
+    ${log.map((g, i) => { const m = g.pf - g.pa, h = Math.abs(m) / mx * (mid - pad);
+      return `<rect x="${pad + i * bw + bw * 0.15}" y="${m >= 0 ? mid - h : mid}" width="${bw * 0.7}" height="${Math.max(1, h)}" rx="2" fill="${m >= 0 ? color : css("--live")}"><title>${g.d} ${g.ha === "A" ? "at" : "vs"} ${esc(g.on)}: ${g.pf}-${g.pa}${g.k != null ? `, Kalshi had them at ${Math.round(g.k * 100)}%` : ""}</title></rect>`; }).join("")}
+  </svg>`;
+}
+function ffList(t) {
+  if (!t.off || !t.deff) return "";
+  const teams = Object.values(TEAMS.teams).filter((x) => x.off && x.gp >= 5);
+  const avg = (side, k) => teams.reduce((s, x) => s + x[side][k], 0) / teams.length;
+  const F = [["efg", "Shooting (eFG%)", 1], ["tov", "Turnover rate", -1], ["orb", "Off. rebound rate", 1], ["ftr", "Free throw rate", 1], ["3pr", "Share of shots from 3", 0]];
+  const block = (side, title) => `<h3 style="font:400 17px Graduate,serif;margin:4px 0 6px">${title}</h3><ul class="ff">${F.map(([k, l, good]) => {
+    const v = t[side][k], a = avg(side, k), g = side === "off" ? good : -good;
+    const cls = good === 0 ? "" : (v - a) * g > 0.005 ? "good" : (v - a) * g < -0.005 ? "bad" : "";
+    return `<li><span>${l}</span><span class="track"><i style="width:${Math.min(100, v / 0.7 * 100)}%"></i><s style="left:${Math.min(100, a / 0.7 * 100)}%"></s></span><span class="v ${cls}">${(v * 100).toFixed(1)}%</span></li>`; }).join("")}</ul>`;
+  return block("off", "Offense") + block("deff", "Defense (what opponents do)") + `<p class="note">White tick = Division I average. Green = better than average for this team, red = worse.</p>`;
+}
+function renderTeam(id) {
+  const main = document.getElementById("main");
+  const t = TEAMS && TEAMS.teams[id];
+  if (!t) { main.innerHTML = `<a class="back" href="#/teams">← All teams</a><p class="empty">No profile for this team yet.</p>`; return; }
+  document.title = `${t.name} · College hoops desk`;
+  const c = tcol(t), rk = t.rk || {}, vk = t.vsK || {}, n = (TEAMS.league || {}).n || "";
+  const picks = (DESK && DESK.picks || []).filter((p) => norm(p.label).includes(norm(t.name)));
+  const recs = [["Home", t.home], ["Away", t.away], ["Neutral", t.neutral], ["Conference", t.confrec]].filter(([, r]) => r && r[0] + r[1] > 0)
+    .map(([l, r]) => `${l} ${r[0]}-${r[1]}`).join(", ");
+  main.innerHTML = `<a class="back" href="#/teams">← All teams</a>
+    <section class="thero" style="--tc:${c}"><h2>${esc(t.name)} ${esc(t.mascot || "")}</h2>
+      <p class="sub">${esc(t.confName || "")} · ${t.w}-${t.l}${t.rank && t.rank <= 25 ? ` · AP No. ${t.rank}` : ""} · ${recs}</p>
+      <div class="tiles"><div><b>${t.adjEM > 0 ? "+" : ""}${f1(t.adjEM)}</b>Rating <small>${rk.adjEM ? `${rk.adjEM} of ${n}` : ""}</small></div>
+        <div><b>${f1(t.adjO)}</b>Offense <small>${rk.adjO ? `${rk.adjO} of ${n}` : ""}</small></div>
+        <div><b>${f1(t.adjD)}</b>Defense <small>${rk.adjD ? `${rk.adjD} of ${n}` : ""}</small></div>
+        <div><b>${f1(t.pace)}</b>Possessions a game <small>${rk.pace ? `${rk.pace} of ${n} fastest` : ""}</small></div>
+        <div><b>${f1(t.ppg)}</b>Points a game</div><div><b>${f1(t.oppg)}</b>Allowed a game</div></div></section>
+    <h2 class="sec">Game by game</h2><div class="card" style="--tc:${c}">${marginSVG(t.log, c)}<p class="note">Margin in each game, oldest to newest. Hover a bar for the score and Kalshi's pregame odds.</p></div>
+    <div class="cols" style="margin-top:14px">
+      <div><h2 class="sec">Against Kalshi's price</h2><div class="card">${vk.n ? `<div class="vsk">
+          <div><b class="${vk.above >= 0 ? "pos" : "neg"}">${vk.above > 0 ? "+" : ""}${vk.above.toFixed(1)}</b>wins vs expected</div>
+          <div><b>${vk.fav[0]}-${vk.fav[1]}</b>as the favorite</div><div><b>${vk.dog[0]}-${vk.dog[1]}</b>as the underdog</div></div>
+          <p class="note">From ${vk.n} games with a Kalshi price at tip-off. +1.0 means one more win than Kalshi's prices added up to. Over a dozen games, most of this is luck.</p>` : `<p class="note">No Kalshi prices on record for this team's games yet.</p>`}</div>
+        ${t.next && t.next.length ? `<h2 class="sec">Next up</h2><div class="tablewrap"><table class="glog"><thead><tr><th>Date</th><th>Opponent</th><th class="r">Kalshi</th><th class="r">Our ratings</th><th class="r">Exp. margin</th></tr></thead><tbody>
+          ${t.next.map((g) => `<tr><td>${new Date(g.d).toLocaleDateString([], { month: "short", day: "numeric" })}</td><td>${g.ha === "A" ? "at " : g.ha === "N" ? "vs " : ""}<a class="tl" href="#/team/${g.o}">${esc(g.on)}</a></td><td class="r">${cents(g.k)}</td><td class="r">${pct(g.ours)}</td><td class="r">${g.margin > 0 ? "+" : ""}${g.margin}</td></tr>`).join("")}</tbody></table></div>` : ""}
+      </div>
+      <div><h2 class="sec">Four factors</h2><div class="card" style="--tc:${c}">${ffList(t)}</div></div></div>
+    <h2 class="sec">Results</h2><div class="tablewrap"><table class="glog"><thead><tr><th>Date</th><th>Opponent</th><th></th><th class="r">Score</th><th class="r">Kalshi pregame</th><th class="r">Possessions</th></tr></thead><tbody>
+      ${t.log.slice().reverse().map((g) => { const won = g.pf > g.pa; const up = g.k != null && ((won && g.k < 0.4) || (!won && g.k > 0.6));
+        return `<tr><td>${new Date(g.d + "T12:00").toLocaleDateString([], { month: "short", day: "numeric" })}</td><td>${g.ha === "A" ? "at " : g.ha === "N" ? "vs " : ""}<a class="tl" href="#/team/${g.o}">${esc(g.on)}</a>${g.cg ? ` <span class="tag">Conf</span>` : ""}</td>
+        <td class="${won ? "W" : "L"}">${won ? "W" : "L"}${up ? ` <span class="tag">${won ? "Upset win" : "Upset loss"}</span>` : ""}</td><td class="r">${g.pf}-${g.pa}</td><td class="r">${g.k != null ? `${Math.round(g.k * 100)}%` : "—"}</td><td class="r">${g.poss ?? "—"}</td></tr>`; }).join("")}</tbody></table></div>
+    <h2 class="sec">Desk picks on their games</h2>${picks.length ? picksTable(picks) : `<p class="empty">No tracked picks on ${esc(t.name)} games yet.</p>`}`;
+  window.scrollTo(0, 0);
+}
+
+// ---------- routing ----------
+function route() {
+  const h = location.hash.replace(/^#\/?/, "").split("/");
+  const view = h[0] === "teams" || h[0] === "team" ? "teams" : "games";
+  document.querySelectorAll(".tabs a").forEach((a) => a.dataset.t === view ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
+  document.getElementById("extra").hidden = view !== "games";
+  if (h[0] === "team" && h[1]) return renderTeam(h[1]);
+  if (view === "teams") { document.title = "Teams · College hoops desk"; return renderTeams(); }
+  document.title = "College hoops desk";
+  if (DESK) renderGames(DESK);
+}
+async function load() {
+  await loadTeams();
+  DESK = await loadDesk("hoops");
+  document.getElementById("updated").textContent = DESK.updated ? `Updated ${ago(DESK.updated)}` : "";
+  document.getElementById("mode").innerHTML = modeNote(DESK.board, DESK.picks, "college hoops");
+  document.getElementById("picks").innerHTML = picksTable(DESK.picks);
+  const v = location.hash.replace(/^#\/?/, "").split("/")[0];
+  if (v !== "teams" && v !== "team") renderGames(DESK);
+}
+window.addEventListener("hashchange", route);
+load().then(route);
+setInterval(() => { const v = location.hash.replace(/^#\/?/, "").split("/")[0]; if (v !== "teams" && v !== "team") load(); }, 30 * 1000);
+
 </script>
 </body>
 </html>
