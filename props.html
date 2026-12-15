@@ -1225,10 +1225,10 @@ async function renderBank() {
     const settled = rows.filter((p) => p.result != null).sort((a, b) => new Date(a.settled_at || a.ts) - new Date(b.settled_at || b.ts));
     const open = rows.filter((p) => p.result == null);
     const info = await slipInfo(rows);
-    const live = new Map();
+    const live = new Map(), livePx = new Map();
     if (open.length) {
       const tks = [...new Set(open.map((p) => p.ticker))].map((t) => `"${encodeURIComponent(t)}"`).join(",");
-      (await rest(`props_board?select=ticker,current&ticker=in.(${tks})`).catch(() => [])).forEach((b) => live.set(b.ticker, b.current));
+      (await rest(`props_board?select=ticker,current,yes_ask,no_ask&ticker=in.(${tks})`).catch(() => [])).forEach((b) => { live.set(b.ticker, b.current); livePx.set(b.ticker, b); });
     }
     const fmtN = (v) => (Number.isInteger(num(v)) ? String(num(v)) : num(v).toFixed(1));
     const had = (p) => p.final != null
@@ -1276,8 +1276,16 @@ async function renderBank() {
     // open bets
     if (open.length) {
       h += `<h2 class="sec">Riding now <span>$${inPlay.toFixed(0)} on ${open.length} bet${open.length > 1 ? "s" : ""}</span></h2>
-      <table class="ledger"><thead><tr><th>Bet</th><th></th><th class="r">Price</th><th class="r">Stake</th><th class="r">Pays if it wins</th></tr></thead><tbody>
-      ${open.slice().reverse().map((p) => `<tr class="open"><td><b>${esc(p.player)}</b><div class="sub">${info(p)}</div><div class="sub">${nightOf(p.ts)} · ${when(p.ts).split(", ").pop()}</div></td><td><span class="side ${p.side}">${p.side.toUpperCase()}</span>${p.line}+ ${statLabel(p.stat)}${now(p)}</td><td class="r">${cents(p.ask)}</td><td class="r">$${Math.round(p.stake)}</td><td class="r pos">+${usd(payout(p), false)}</td></tr>`).join("")}</tbody></table>`;
+      <table class="ledger"><thead><tr><th>Bet</th><th></th><th class="r" title="Kalshi's price for our side when the bot bet">Kalshi</th><th class="r" title="The model's chance this side wins, when it bet">Model</th><th class="r hide-sm" title="What Kalshi buyers would pay for our side right now (the bid)">Worth now</th><th class="r">Stake</th><th class="r hide-sm">Pays if it wins</th></tr></thead><tbody>
+      ${open.slice().reverse().map((p) => {
+        const b = livePx.get(p.ticker), opp = b ? num(p.side === "yes" ? b.no_ask : b.yes_ask) : null;
+        const nowPx = opp != null && opp > 0 && opp < 1 ? 1 - opp : null, mv = nowPx != null ? nowPx - num(p.ask) : null;   // what someone would pay for our side now (the bid)
+        const gap = p.model_prob != null ? Math.round((num(p.model_prob) - num(p.ask)) * 100) : null;
+        return `<tr class="open"><td><b>${esc(p.player)}</b><div class="sub">${info(p)}</div><div class="sub">${nightOf(p.ts)} · ${when(p.ts).split(", ").pop()}</div></td><td><span class="side ${p.side}">${p.side.toUpperCase()}</span>${p.line}+ ${statLabel(p.stat)}${now(p)}</td>
+        <td class="r">${cents(p.ask)}</td><td class="r">${p.model_prob != null ? `${Math.round(num(p.model_prob) * 100)}%` : "—"}${gap != null ? `<div class="sub">${gap >= 0 ? "+" : "−"}${Math.abs(gap)} pts</div>` : ""}</td>
+        <td class="r hide-sm">${nowPx != null ? `${cents(nowPx)}${Math.abs(mv) >= 0.01 ? `<div class="sub ${mv > 0 ? "pos" : "neg"}">${mv > 0 ? "▲" : "▼"} ${Math.round(Math.abs(mv) * 100)}¢</div>` : ""}` : "—"}</td>
+        <td class="r">$${Math.round(p.stake)}</td><td class="r pos hide-sm">+${usd(payout(p), false)}</td></tr>`; }).join("")}</tbody></table>
+      <p class="note">Kalshi = the price for our side when the bot bet. Model = its chance that side wins, and how many points above Kalshi that was. Worth now = what buyers on Kalshi would pay for our side right now. ▲ means the market has moved our way since the bet, ▼ against it. Overs naturally lose value as the clock runs without the stat (and unders gain), so a ▼ on an over mid-game is normal; the final result is what counts.</p>`;
     }
 
     // ledger
