@@ -293,3 +293,48 @@ h2.sec[id] { scroll-margin-top: 64px; }
 table.proj tr.tm td { font-weight: 800; padding-top: 14px; border-bottom: 2px solid var(--rule); }
 table.proj td small { font-size: 10px; }
 .rvl li { line-height: 1.45; }
+
+/* ---------- parlay builder ---------- */
+.plgrid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+@media (max-width: 860px) { .plgrid { grid-template-columns: 1fr; } }
+#plslip { position: sticky; top: 12px; }
+@media (max-width: 860px) { #plslip { position: static; } }
+.plh { font-weight: 700; font-size: 16px; margin-bottom: 10px; }
+.plh span { font-weight: 500; color: var(--ink-3); font-size: 13px; margin-left: 6px; }
+.plgames, .plroster, .plstats { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.plg, .plp, .pls, .pladd, .plauto, .plclear, .plx { font: inherit; cursor: pointer; border: 1px solid var(--rule); background: var(--sheet); color: var(--ink); border-radius: 8px; }
+.plg { padding: 7px 10px; font-weight: 600; font-size: 13px; display: flex; flex-direction: column; align-items: flex-start; }
+.plg small { color: var(--ink-3); font-weight: 500; font-size: 11px; }
+.plp { padding: 5px 9px; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; }
+.plp:disabled { opacity: .45; cursor: not-allowed; }
+.pls { padding: 5px 12px; font-size: 13px; font-weight: 600; }
+.plg.on, .plp.on, .pls.on { background: var(--ink); color: var(--sheet); border-color: var(--ink); }
+.plg.on small { color: var(--rule); }
+.plg:focus-visible, .plp:focus-visible, .pls:focus-visible, .pladd:focus-visible, .plauto:focus-visible, .plclear:focus-visible, .plx:focus-visible, .plk input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+table.ladder { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+table.ladder th { text-align: left; font-weight: 600; color: var(--ink-3); font-size: 12px; padding: 4px 6px; border-bottom: 1px solid var(--rule); }
+table.ladder td { padding: 6px; border-bottom: 1px solid var(--rule); vertical-align: middle; }
+table.ladder .r, .pllegs .r { text-align: right; }
+.pdots { display: inline-flex; flex-wrap: wrap; gap: 2px; max-width: 260px; vertical-align: middle; }
+.pdots i { width: 7px; height: 7px; border-radius: 2px; display: block; }
+.pdots i.h { background: var(--buy); }
+.pdots i.m { background: var(--sell); opacity: .75; }
+.pladd { padding: 3px 10px; font-size: 12px; font-weight: 600; color: var(--buy); border-color: var(--buy); }
+.pladd:hover { background: var(--buy-wash); }
+.plauto { margin-top: 6px; padding: 9px 14px; font-weight: 700; background: var(--gold-wash); border-color: var(--gold); }
+.pllegs { list-style: none; margin: 0 0 12px; padding: 0; }
+.pllegs li { display: flex; justify-content: space-between; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--rule); }
+.pllegs li > div:first-child { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.pllegs small { color: var(--ink-2); font-size: 12px; }
+.pllegs .r { display: flex; align-items: flex-start; gap: 8px; font-size: 15px; }
+.plx { width: 26px; height: 26px; line-height: 1; font-size: 16px; color: var(--ink-3); }
+.plsum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+.plsum div { background: var(--paper); border-radius: 8px; padding: 9px 10px; font-size: 12px; color: var(--ink-2); }
+.plsum b { display: block; font-size: 22px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.plk { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.plk label { font-size: 13px; color: var(--ink-2); display: flex; align-items: center; gap: 4px; }
+.plk input { width: 90px; font: inherit; padding: 6px 8px; border: 1px solid var(--rule); border-radius: 7px; background: var(--sheet); color: var(--ink); }
+.plv { padding: 10px 12px; border-radius: 8px; background: var(--paper); font-size: 14px; margin-bottom: 10px; }
+.plv.good { background: var(--buy-wash); color: var(--buy); font-weight: 600; }
+.plv.bad { background: var(--sell-wash); color: var(--sell); font-weight: 600; }
+.plclear { padding: 6px 12px; font-size: 13px; color: var(--ink-2); }

@@ -442,6 +442,7 @@ table.pl { width: 100%; border-collapse: collapse; font-size: 14.5px; margin: 6p
     <a href="#/picks" data-view="picks">Picks <span class="n" id="picksN"></span></a>
     <a href="#/players" data-view="players">Players</a>
     <a href="#/pre" data-view="pre">Pregame</a>
+    <a href="#/parlay" data-view="parlay">Parlay</a>
     <a href="#/bank" data-view="bank">Bankroll</a>
     <a href="#/score" data-view="score">Model report</a>
     <a class="out" href="weather.html">Weather</a>
@@ -1317,9 +1318,9 @@ function route() {
   if (!view) { location.hash = `#/${store.get("props.last2", "games")}`; return; }
   document.querySelectorAll("nav.views a[data-view]").forEach((a) => a.dataset.view === view ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
   window.scrollTo(0, 0);
-  if (!["games", "live", "picks", "players", "pre", "bank", "score"].includes(view)) { location.hash = "#/games"; return; }
+  if (!["games", "live", "picks", "players", "pre", "bank", "score", "parlay"].includes(view)) { location.hash = "#/games"; return; }
   store.set("props.last2", view);
-  ({ games: renderGames, live: renderLive, picks: renderPicks, players: renderPlayers, pre: renderPregame, bank: renderBank, score: renderScore })[view]();
+  ({ games: renderGames, live: renderLive, picks: renderPicks, players: renderPlayers, pre: renderPregame, bank: renderBank, score: renderScore, parlay: renderParlay })[view]();
   if (view === "live") timer = setInterval(() => { if (!document.hidden) { renderLive(true); renderPulse(); } }, 15000);
 }
 window.addEventListener("hashchange", route);
@@ -1329,5 +1330,6 @@ setInterval(() => { if (!document.hidden) renderPulse(); }, 30000);
 rest("props_picks?select=ticker&limit=1000").then((r) => { if (r.length) $("#picksN").textContent = r.length; }).catch(() => {});
 </script>
 <script src="props-games.js"></script>
+<script src="props-parlay.js"></script>
 </body>
 </html>
