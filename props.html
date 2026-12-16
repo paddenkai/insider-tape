@@ -426,7 +426,7 @@ table.pl { width: 100%; border-collapse: collapse; font-size: 14.5px; margin: 6p
   nav.views .out { display: none; }
 }
 </style>
-<link rel="stylesheet" href="props-x.css?v=202612152338">
+<link rel="stylesheet" href="props-x.css?v=202612160031">
 </head>
 <body>
 <header class="top wrap">
@@ -879,27 +879,7 @@ const wireLeague = (main) => main.querySelectorAll("[data-lg]").forEach((b) => b
 const PCOLS = [["mpg", "MIN"], ["ppg", "PTS"], ["rpg", "REB"], ["apg", "AST"], ["tpg", "3PM"]];
 async function renderPlayers() {
   if (playerLeague === "nfl") return renderNflPlayers();
-  const main = $("#main");
-  main.innerHTML = `<div class="controls">${leagueSeg()}<div class="psearch"><input id="pq" type="search" placeholder="Find a player or team" aria-label="Find a player or team" value="${esc(playerQ)}" spellcheck="false"></div>
-    <span class="seg" role="group" aria-label="Sort by">${PCOLS.slice(1).map(([k, l]) => `<button data-s="${k}" aria-pressed="${playerSort === k}">${l}</button>`).join("")}</span></div>
-    <p class="blurb">Season numbers rebuilt from ESPN play-by-play of every game. Tap a player for when he plays and scores, how often he clears each line, splits, and his game log.</p>
-    <div id="plist">${skeleton(8)}</div>`;
-  main.querySelectorAll("[data-s]").forEach((b) => b.onclick = () => { playerSort = b.dataset.s; store.set("props.psort", playerSort); renderPlayers(); });
-  wireLeague(main);
-  const draw = () => {
-    const q = pkey(playerQ), qt = playerQ.trim().toUpperCase();
-    let rows = playersCache.filter((r) => r.gp >= 3);
-    if (q || qt) rows = rows.filter((r) => r.key.includes(q) || (qt && (r.team || "").toUpperCase() === qt));
-    rows = rows.sort((a, b) => (b[playerSort] ?? -1) - (a[playerSort] ?? -1)).slice(0, q || qt ? 80 : 60);
-    $("#plist").innerHTML = rows.length ? `<table class="pl"><thead><tr><th>Player</th><th class="hide-sm">GP</th>${PCOLS.map(([k, l]) => `<th class="${k === playerSort ? "sort" : ""} ${k === "mpg" ? "hide-sm" : ""}">${l}</th>`).join("")}</tr></thead><tbody>
-      ${rows.map((r) => `<tr><td><a href="#/p/${encodeURIComponent(r.key)}">${esc(r.name)}</a><span class="tm">${esc(r.team || "")}</span></td><td class="hide-sm">${r.gp}</td>${PCOLS.map(([k]) => `<td class="${k === "mpg" ? "hide-sm" : ""}">${f1(r[k])}</td>`).join("")}</tr>`).join("")}</tbody></table>`
-      : `<div class="empty"><h3>No players found</h3><p>${playersCache.length ? "Try another name or a team like BOS." : "Player pages fill in after the scanner's morning run."}</p></div>`;
-  };
-  try {
-    if (!playersCache) playersCache = await rest("props_players?select=key,name,team,gp,mpg,ppg,rpg,apg,tpg&limit=2000");
-    draw();
-    $("#pq").addEventListener("input", (e) => { playerQ = e.target.value; draw(); });
-  } catch (e) { $("#plist").innerHTML = errorBox(e); }
+  return renderPlayersDir();   // props-players.js
 }
 
 let hitStat = store.get("props.hitStat", "pts");
@@ -1329,7 +1309,8 @@ window.addEventListener("DOMContentLoaded", () => { route(); renderPulse(); });
 setInterval(() => { if (!document.hidden) renderPulse(); }, 30000);
 rest("props_picks?select=ticker&limit=1000").then((r) => { if (r.length) $("#picksN").textContent = r.length; }).catch(() => {});
 </script>
-<script src="props-games.js?v=202612152338"></script>
-<script src="props-parlay.js?v=202612152338"></script>
+<script src="props-games.js?v=202612160031"></script>
+<script src="props-parlay.js?v=202612160031"></script>
+<script src="props-players.js?v=202612160031"></script>
 </body>
 </html>
