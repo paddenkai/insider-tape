@@ -426,7 +426,7 @@ table.pl { width: 100%; border-collapse: collapse; font-size: 14.5px; margin: 6p
   nav.views .out { display: none; }
 }
 </style>
-<link rel="stylesheet" href="props-x.css?v=202612160034">
+<link rel="stylesheet" href="props-x.css?v=202612160042">
 </head>
 <body>
 <header class="top wrap">
@@ -940,40 +940,7 @@ const NROLE = {
 const NSTAT = { pyds: "Pass yds", comp: "Completions", ptd: "Pass TDs", ryds: "Rush yds", ratt: "Carries", recyds: "Rec yds", rec: "Catches", td: "TDs", rryds: "Rush+rec yds", tgt: "Targets", patt: "Attempts" };
 let nflCache = null, nflDef = null, nflRole = store.get("props.nrole", "QB");
 const pct = (f) => f == null ? "" : `${f >= 1 ? "+" : "−"}${Math.abs(Math.round((f - 1) * 100))}%`;
-async function renderNflPlayers() {
-  const main = $("#main");
-  main.innerHTML = `<div class="controls">${leagueSeg()}<div class="psearch"><input id="pq" type="search" placeholder="Find a player or team" aria-label="Find a player or team" value="${esc(playerQ)}" spellcheck="false"></div>
-    <span class="seg" role="group" aria-label="Position">${Object.entries(NROLE).map(([k, r]) => `<button data-r="${k}" aria-pressed="${nflRole === k}">${r.label}</button>`).join("")}</span></div>
-    <p class="blurb">Per-game numbers from ESPN box scores of every game this season. Tap a player for how often he clears each line, splits, and his game log.</p>
-    <div id="plist">${skeleton(8)}</div><div id="dlist"></div>`;
-  wireLeague(main);
-  main.querySelectorAll("[data-r]").forEach((b) => b.onclick = () => { nflRole = b.dataset.r; store.set("props.nrole", nflRole); renderNflPlayers(); });
-  const R = NROLE[nflRole];
-  const draw = () => {
-    const q = nkey(playerQ), qt = playerQ.trim().toUpperCase();
-    let rows = nflCache.filter((r) => r.gp >= 3 && r.role === nflRole);
-    if (q || qt) rows = nflCache.filter((r) => r.gp >= 1 && (r.key.includes(q) || (qt && (r.team || "").toUpperCase() === qt)));
-    rows = rows.sort((a, b) => (b.avg?.[R.sort] ?? -1) - (a.avg?.[R.sort] ?? -1)).slice(0, q || qt ? 80 : 60);
-    $("#plist").innerHTML = rows.length ? `<table class="pl"><thead><tr><th>Player</th><th class="hide-sm">GP</th>${R.cols.map(([k, l], i) => `<th class="${k === R.sort ? "sort" : ""} ${i === 0 || i === 4 ? "hide-sm" : ""}">${l}</th>`).join("")}</tr></thead><tbody>
-      ${rows.map((r) => `<tr><td><a href="#/n/${encodeURIComponent(r.key)}">${esc(r.name)}</a><span class="tm">${esc(r.team || "")}${r.pos ? ` ${esc(r.pos)}` : ""}</span></td><td class="hide-sm">${r.gp}</td>${R.cols.map(([k], i) => `<td class="${i === 0 || i === 4 ? "hide-sm" : ""}">${f1(r.avg?.[k])}</td>`).join("")}</tr>`).join("")}</tbody></table>`
-      : `<div class="empty"><h3>No players found</h3><p>${nflCache.length ? "Try another name or a team like KC." : "NFL player pages fill in after the scanner's morning run."}</p></div>`;
-  };
-  try {
-    if (!nflCache) [nflCache, nflDef] = await Promise.all([
-      rest("props_nfl_players?select=key,name,team,pos,role,gp,avg&limit=3000"),
-      rest("props_nfl_defense?select=team,row&order=team").catch(() => []),
-    ]);
-    draw();
-    $("#pq").addEventListener("input", (e) => { playerQ = e.target.value; draw(); });
-    if (nflDef.length) {
-      const D = nflDef.map((d) => ({ team: d.team, ...d.row })).sort((a, b) => a.rank_pass - b.rank_pass);
-      $("#dlist").innerHTML = `<h2 class="sec">Defenses <span>What each team gives up per game · rank 1 = allows the least</span></h2>
-        <table class="hist"><thead><tr><th>Team</th><th class="r">Pass yds</th><th class="r">Rush yds</th><th class="r hide-sm">Catches</th><th class="r">TDs</th><th class="r hide-sm">GP</th></tr></thead><tbody>
-        ${D.map((d) => `<tr><td class="code o">${esc(d.team)}</td><td class="r">${f1(d.pyds_pg)} <span class="sub">#${d.rank_pass}</span></td><td class="r">${f1(d.ryds_pg)} <span class="sub">#${d.rank_rush}</span></td><td class="r hide-sm">${f1(d.rec_pg)}</td><td class="r">${f1(d.td_pg)} <span class="sub">#${d.rank_td}</span></td><td class="r hide-sm">${d.games}</td></tr>`).join("")}</tbody></table>
-        <p class="blurb">The model nudges a player's own estimate by his opponent's numbers here (shrunk toward average, at most ±15%). Kalshi's pregame line already prices the matchup, so this only moves the part of the estimate that's his own history.</p>`;
-    }
-  } catch (e) { $("#plist").innerHTML = errorBox(e); }
-}
+async function renderNflPlayers() { return renderNflPlayersDir(); }   // props-nfl-players.js
 
 let nHit = store.get("props.nhit", "");
 async function renderNflPlayer(key) {
@@ -1309,8 +1276,9 @@ window.addEventListener("DOMContentLoaded", () => { route(); renderPulse(); });
 setInterval(() => { if (!document.hidden) renderPulse(); }, 30000);
 rest("props_picks?select=ticker&limit=1000").then((r) => { if (r.length) $("#picksN").textContent = r.length; }).catch(() => {});
 </script>
-<script src="props-games.js?v=202612160034"></script>
-<script src="props-parlay.js?v=202612160034"></script>
-<script src="props-players.js?v=202612160034"></script>
+<script src="props-games.js?v=202612160042"></script>
+<script src="props-parlay.js?v=202612160042"></script>
+<script src="props-players.js?v=202612160042"></script>
+<script src="props-nfl-players.js?v=202612160042"></script>
 </body>
 </html>
