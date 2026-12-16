@@ -7,12 +7,19 @@
 let pdView = store.get("props.pview", "tonight"), pdTeam = store.get("props.pteam", "");
 let _pdTeams = null, _pdSlate = null, _pdPos = null;
 
+const PD_COLORS = {"ATL":["c8102e","fdb927"],"BOS":["008348","ffffff"],"BKN":["000000","ffffff"],"CHA":["008ca8","1d1060"],"CHI":["ce1141","000000"],"CLE":["860038","bc945c"],"DAL":["0064b1","bbc4ca"],"DEN":["0e2240","fec524"],"DET":["1d428a","c8102e"],"GS":["fdb927","1d428a"],"HOU":["ce0e2d","000000"],"IND":["0c2340","ffd520"],"LAC":["12173f","c8102e"],"LAL":["552583","fdb927"],"MEM":["5d76a9","12173f"],"MIA":["98002e","000000"],"MIL":["00471b","eee1c6"],"MIN":["266092","79bc43"],"NO":["0a2240","b4975a"],"NY":["1d428a","f58426"],"OKC":["007ac1","ef3b24"],"ORL":["0150b5","9ca0a3"],"PHI":["1d428a","e01234"],"PHX":["29127a","e56020"],"POR":["e03a3e","000000"],"SAC":["5a2d81","6a7a82"],"SA":["000000","c4ced4"],"TOR":["d91244","000000"],"UTAH":["4e008e","79a3dc"],"WSH":["e31837","002b5c"]};   // ESPN team colors (ESPN's /teams endpoint can't be read from a browser)
 async function pdTeamsInfo() {
   if (_pdTeams) return _pdTeams;
-  const [t, g] = await Promise.all([cget(`${ESPN_API.nba}/teams`, 86400e3), cget(`${ESPN_API.nba}/groups`, 86400e3).catch(() => null)]);
-  const by = {};
-  for (const { team: x } of t.sports[0].leagues[0].teams) by[x.abbreviation] = { ab: x.abbreviation, name: x.displayName, short: x.shortDisplayName, city: x.location, c1: x.color, c2: x.alternateColor };
-  const confs = (g?.groups || []).map((c) => ({ name: c.name.replace(" Conference", ""), divs: (c.children || []).map((d) => ({ name: d.name, teams: (d.teams || []).map((x) => x.abbreviation).filter((a) => by[a]) })) }));
+  const g = await cget(`${ESPN_API.nba}/groups`, 86400e3);
+  const by = {}, confs = [];
+  for (const c of g.groups || []) {
+    const conf = { name: c.name.replace(" Conference", ""), divs: [] };
+    for (const d of c.children || []) {
+      for (const x of d.teams || []) { const [c1, c2] = PD_COLORS[x.abbreviation] || ["555555", "ffffff"]; by[x.abbreviation] = { ab: x.abbreviation, name: x.displayName, short: x.shortDisplayName || x.name, c1, c2 }; }
+      conf.divs.push({ name: d.name, teams: (d.teams || []).map((x) => x.abbreviation) });
+    }
+    confs.push(conf);
+  }
   _pdTeams = { by, confs };
   return _pdTeams;
 }
