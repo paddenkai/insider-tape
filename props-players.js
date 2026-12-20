@@ -49,35 +49,82 @@ async function pdPositions() {
   return out;
 }
 
+// injury report and starters for one game: confirmed once ESPN posts the box score, otherwise who started each team's last game
+const _pdExtra = new Map();
+async function pdGameExtra(lg, g) {
+  const key = `${lg}:${g.id}`, hit = _pdExtra.get(key);
+  if (hit && Date.now() - hit.at < 5 * 60e3) return hit;
+  const sum = await cget(`${ESPN_API[lg]}/summary?event=${g.id}`, 120e3).catch(() => null);
+  const inj = {}, starters = {}, confirmed = {};
+  for (const t of sum?.injuries || []) inj[t.team?.abbreviation] = Object.fromEntries((t.injuries || []).map((i) => [nkey(i.athlete?.displayName), { s: i.status, why: i.details?.type || "" }]));
+  if (lg === "nba") {
+    const fromBox = (box) => { const out = {}; for (const t of box?.players || []) { const a = (t.statistics?.[0]?.athletes || []).filter((x) => x.starter); if (a.length) out[t.team.abbreviation] = new Set(a.map((x) => nkey(x.athlete.displayName))); } return out; };
+    Object.assign(starters, fromBox(sum?.boxscore));
+    for (const ab of Object.keys(starters)) confirmed[ab] = true;
+    await Promise.all((sum?.lastFiveGames || []).map(async (t) => {
+      const ab = t.team?.abbreviation;
+      if (!ab || starters[ab]) return;
+      const last = (t.events || []).slice().sort((a, b) => (a.gameDate < b.gameDate ? 1 : -1))[0];
+      if (!last) return;
+      const ls = await cget(`${ESPN_API.nba}/summary?event=${last.id}`, 6 * 3600e3).catch(() => null);
+      const st = fromBox(ls?.boxscore)[ab];
+      if (st) starters[ab] = st;
+    }));
+  }
+  const out = { at: Date.now(), inj, starters, confirmed };
+  _pdExtra.set(key, out);
+  return out;
+}
+function pdTags(ex, ab, name) {
+  const k = nkey(name), i = ex?.inj?.[ab]?.[k], st = ex?.starters?.[ab]?.has(k);
+  let t = "";
+  if (i) t += `<span class="pill ${/out/i.test(i.s) ? "out" : "q"}" title="${esc(i.why)}">${esc(i.s)}${i.why ? ` · ${esc(i.why)}` : ""}</span>`;
+  if (st && !(i && /out/i.test(i.s))) t += `<span class="pill st">${ex.confirmed?.[ab] ? "Starting" : "Started last game"}</span>`;
+  return t;
+}
+
 // ---------- pieces ----------
 const pdPosOf = (r) => { const p = _pdPos?.[nkey(r.name)]?.pos || ""; return /^C/.test(p) ? "C" : /^(G|PG|SG)/.test(p) ? "G" : p ? "F" : ""; };
 function pdChip(T, ab, cls = "sm") { const t = T.by[ab]; return chip(ab, t?.c1, t?.c2, cls); }
-function pdRow(r, T, slate, showTeam = true) {
-  const o = slate?.opp[r.team], pos = pdPosOf(r);
+function pdRow(r, T, slate, showTeam = true, ex = null) {
+  const o = slate?.opp[r.team], pos = pdPosOf(r), tags = ex ? pdTags(ex, r.team, r.name) : "";
   return `<a class="pdrow" href="#/p/${encodeURIComponent(r.key)}">
     ${showTeam ? pdChip(T, r.team) : ""}
-    <span class="pdn"><b>${esc(r.name)}</b><small>${pos ? `${pos} · ` : ""}${f1(r.mpg)} min${o && showTeam ? ` · ${slate.label.toLowerCase()} ${o.home ? "vs" : "@"} ${esc(o.vs)}` : ""}</small></span>
+    <span class="pdn"><b>${esc(r.name)}</b>${tags ? `<span class="pdtags">${tags}</span>` : ""}<small>${pos ? `${pos} · ` : ""}${f1(r.mpg)} min${o && showTeam ? ` · ${slate.label.toLowerCase()} ${o.home ? "vs" : "@"} ${esc(o.vs)}` : ""}</small></span>
     <span class="pdst"><span><b>${f1(r.ppg)}</b>PTS</span><span><b>${f1(r.rpg)}</b>REB</span><span><b>${f1(r.apg)}</b>AST</span><span class="hide-sm"><b>${f1(r.tpg)}</b>3PM</span></span></a>`;
 }
 const pdTime = (g) => g.state === "pre" ? new Date(g.date).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : g.state === "in" ? `Live · ${g.detail || ""}` : "Final";
 
 // ---------- views ----------
-function pdTonight(rows, T, slate) {
+let pdGame = "";
+function pdStrip(T, games, sel, lbl) {
+  return `<nav class="pdstrip" aria-label="${esc(lbl)}"><button data-g="" aria-pressed="${!sel}">All games</button>${games.map((g) => `<button data-g="${g.id}" aria-pressed="${sel === g.id}"><span>${pdChip(T, g.A)} ${pdChip(T, g.H)}</span><small>${esc(pdTime(g))}</small></button>`).join("")}</nav>`;
+}
+function pdTonight(rows, T, slate, extras) {
   if (!slate.games.length) return `<div class="empty"><h3>No NBA games today or tomorrow</h3><p>Use Teams to browse rosters.</p></div>`;
   const by = {};
   for (const r of rows) (by[r.team] = by[r.team] || []).push(r);
-  const side = (ab) => {
-    const ps = (by[ab] || []).sort((a, b) => b.mpg - a.mpg).slice(0, 10);
-    return `<h4 class="pdside">${pdChip(T, ab)} ${esc(T.by[ab]?.name || ab)}</h4>` + (ps.map((r, i) => pdRow(r, T, slate, false).replace('class="pdrow"', `class="pdrow${i >= 6 ? " xtra" : ""}"`)).join("") || `<p class="note">No player numbers yet.</p>`);
+  const sel = slate.games.find((g) => g.id === pdGame) ? pdGame : "";
+  const side = (ab, ex) => {
+    const all = (by[ab] || []).sort((a, b) => b.mpg - a.mpg);
+    const isOut = (r) => /out/i.test(ex?.inj?.[ab]?.[nkey(r.name)]?.s || "");
+    const st = ex?.starters?.[ab];
+    // starters first (most minutes first within each group), then the bench; anyone ruled out goes to the bottom line
+    const ps = all.filter((r) => !isOut(r)).sort((a, b) => (st ? (st.has(nkey(b.name)) - st.has(nkey(a.name))) : 0) || b.mpg - a.mpg).slice(0, 10);
+    const outs = all.filter(isOut);
+    const otherOut = Object.entries(ex?.inj?.[ab] || {}).filter(([k, i]) => /out/i.test(i.s) && !all.some((r) => nkey(r.name) === k));
+    return `<h4 class="pdside">${pdChip(T, ab)} ${esc(T.by[ab]?.name || ab)}</h4>` + (ps.map((r, i) => pdRow(r, T, slate, false, ex).replace('class="pdrow"', `class="pdrow${i >= 6 ? " xtra" : ""}"`)).join("") || `<p class="note">No player numbers yet.</p>`)
+      + (outs.length || otherOut.length ? `<p class="pdout"><b>Out:</b> ${[...outs.map((r) => `<a href="#/p/${encodeURIComponent(r.key)}">${esc(r.name)}</a>${ex.inj[ab][nkey(r.name)].why ? ` (${esc(ex.inj[ab][nkey(r.name)].why.toLowerCase())})` : ""}`), ...otherOut.map(([k, i]) => esc(k.replace(/\b\w/g, (c) => c.toUpperCase())) + (i.why ? ` (${esc(i.why.toLowerCase())})` : ""))].join(", ")}</p>` : "");
   };
-  return `<p class="blurb">${slate.label}'s ${slate.games.length} games. Each team's rotation, most minutes first.</p>` + slate.games.map((g) => `
-    <section class="pdgame card">
+  const games = sel ? slate.games.filter((g) => g.id === sel) : slate.games;
+  return pdStrip(T, slate.games, sel, "Pick a game") + `<p class="blurb">${sel ? "" : `${slate.label}'s ${slate.games.length} games. `}Starters first, then the bench by minutes. Injury tags come from ESPN's injury report; starters are confirmed once ESPN posts the lineup, otherwise it's who started his team's last game.</p>` + games.map((g) => `
+    <section class="pdgame card ${sel ? "open" : ""}">
       <header><span>${pdChip(T, g.A, "")} <b>${esc(T.by[g.A]?.short || g.A)}</b></span><span class="at">${g.state === "pre" ? "@" : `${g.as ?? ""}–${g.hs ?? ""}`}<small>${esc(pdTime(g))}</small></span><span class="r"><b>${esc(T.by[g.H]?.short || g.H)}</b> ${pdChip(T, g.H, "")}</span></header>
-      <div class="pdsides"><div>${side(g.A)}</div><div>${side(g.H)}</div></div>
-      <div class="pdfoot"><button class="pdexp" data-x="1">Show full rotation</button><a class="pdmore" href="#/games">Open the matchup on Games</a></div>
+      <div class="pdsides"><div>${side(g.A, extras[g.id])}</div><div>${side(g.H, extras[g.id])}</div></div>
+      <div class="pdfoot">${sel ? "<span></span>" : `<button class="pdexp" data-x="1">Show full rotation</button>`}<a class="pdmore" href="#/games">Open the matchup on Games</a></div>
     </section>`).join("");
 }
-function pdTeamsView(rows, T, slate) {
+function pdTeamsView(rows, T, slate, extras = {}) {
   const count = {};
   for (const r of rows) count[r.team] = (count[r.team] || 0) + 1;
   const tile = (ab) => {
@@ -90,7 +137,7 @@ function pdTeamsView(rows, T, slate) {
     const t = T.by[pdTeam], ros = rows.filter((r) => r.team === pdTeam).sort((a, b) => b.mpg - a.mpg), o = slate.opp[pdTeam];
     h = `<section class="pdroster card" id="pdroster" style="--tc:#${t.c1}">
       <header>${pdChip(T, pdTeam, "lg")}<div><h2>${esc(t.name)}</h2><small>${ros.length} players${o ? ` · ${slate.label.toLowerCase()} ${o.home ? "vs" : "@"} ${esc(T.by[o.vs]?.name || o.vs)}, ${esc(pdTime(o.g))}` : ""}</small></div><button class="pdclose" data-t="" aria-label="Close roster">×</button></header>
-      <div class="pdrgrid">${ros.map((r) => pdRow(r, T, slate, false)).join("") || `<p class="note">No player numbers yet.</p>`}</div></section>` + h;
+      <div class="pdrgrid">${ros.map((r) => pdRow(r, T, slate, false, o ? extras[o.g.id] : null)).join("") || `<p class="note">No player numbers yet.</p>`}</div></section>` + h;
   }
   return h;
 }
@@ -100,13 +147,13 @@ function pdLeaders(rows) {
     <table class="pl lead"><thead><tr><th></th><th>Player</th><th class="hide-sm">GP</th>${PCOLS.map(([k, l]) => `<th class="${k === playerSort ? "sort" : ""} ${k === "mpg" ? "hide-sm" : ""}">${l}</th>`).join("")}</tr></thead><tbody>
     ${rows.map((r, i) => `<tr><td class="rk">${i + 1}</td><td><a href="#/p/${encodeURIComponent(r.key)}">${esc(r.name)}</a><span class="tm">${esc(r.team || "")}</span></td><td class="hide-sm">${r.gp}</td>${PCOLS.map(([k]) => `<td class="${k === playerSort ? "sort" : ""} ${k === "mpg" ? "hide-sm" : ""}">${f1(r[k])}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
 }
-function pdSearch(rows, T, slate, q) {
+function pdSearch(rows, T, slate, q, extras = {}) {
   const k = pkey(q), up = q.trim().toUpperCase();
   const teams = Object.values(T.by).filter((t) => t.ab === up || pkey(t.name).includes(k) || pkey(t.short).includes(k)).slice(0, 4);
   const ps = rows.filter((r) => r.key.includes(k)).sort((a, b) => b.mpg - a.mpg).slice(0, 30);
   if (!teams.length && !ps.length) return `<div class="empty"><h3>No players or teams match "${esc(q)}"</h3><p>Try a last name or a team like Celtics or BOS.</p></div>`;
   return `${teams.length ? `<div class="pdtiles" style="margin-bottom:14px">${teams.map((t) => `<button class="pdteam" data-t="${t.ab}" data-go="1" style="--tc:#${t.c1}">${pdChip(T, t.ab, "")}<span><b>${esc(t.short)}</b><small>See roster</small></span></button>`).join("")}</div>` : ""}
-    <div class="card pdlist">${ps.map((r) => pdRow(r, T, slate)).join("")}</div>`;
+    <div class="card pdlist">${ps.map((r) => pdRow(r, T, slate, true, slate.opp[r.team] ? extras[slate.opp[r.team].g.id] : null)).join("")}</div>`;
 }
 
 async function renderPlayersDir() {
@@ -122,16 +169,19 @@ async function renderPlayersDir() {
     rows = playersCache.filter((r) => r.gp >= 3);
   } catch (e) { $("#plist").innerHTML = errorBox(e); return; }
   if (pdView === "tonight" && !slate.games.length && !playerQ) pdView = "teams";
+  const extras = {};
+  await Promise.all(slate.games.map(async (g) => { extras[g.id] = await pdGameExtra("nba", g).catch(() => null); }));
   const draw = () => {
     main.querySelectorAll("[data-v]").forEach((b) => b.setAttribute("aria-pressed", String(!playerQ.trim() && b.dataset.v === pdView)));
     const el = $("#plist");
-    el.innerHTML = playerQ.trim() ? pdSearch(rows, T, slate, playerQ) : pdView === "teams" ? pdTeamsView(rows, T, slate) : pdView === "leaders" ? pdLeaders(rows) : pdTonight(rows, T, slate);
+    el.innerHTML = playerQ.trim() ? pdSearch(rows, T, slate, playerQ, extras) : pdView === "teams" ? pdTeamsView(rows, T, slate, extras) : pdView === "leaders" ? pdLeaders(rows) : pdTonight(rows, T, slate, extras);
     el.querySelectorAll("[data-t]").forEach((b) => b.onclick = () => {
       pdTeam = b.dataset.t; store.set("props.pteam", pdTeam);
       if (b.dataset.go) { playerQ = ""; $("#pq").value = ""; pdView = "teams"; store.set("props.pview", "teams"); }
       draw();
       if (pdTeam) $("#pdroster")?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
+    el.querySelectorAll(".pdstrip [data-g]").forEach((b) => b.onclick = () => { pdGame = b.dataset.g; draw(); });
     el.querySelectorAll("[data-x]").forEach((b) => b.onclick = () => { const c = b.closest(".pdgame"); c.classList.toggle("open"); b.textContent = c.classList.contains("open") ? "Show top 6" : "Show full rotation"; });
     el.querySelectorAll("[data-s]").forEach((b) => b.onclick = () => { playerSort = b.dataset.s; store.set("props.psort", playerSort); draw(); });
   };

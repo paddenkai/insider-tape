@@ -43,16 +43,16 @@ async function ndWeek() {
 }
 const ndWhen = (g) => g.state === "pre" ? new Date(g.date).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }) : g.state === "in" ? `Live · ${g.detail || ""}` : "Final";
 const ndVs = (o) => o ? `${o.home ? "vs" : "@"} ${esc(o.vs)}` : "";
-function ndRow(r, T, wk, showTeam) {
-  const o = wk?.opp[r.team];
+function ndRow(r, T, wk, showTeam, ex = null) {
+  const o = wk?.opp[r.team], tags = ex ? pdTags(ex, r.team, r.name) : "";
   return `<a class="pdrow" href="#/n/${encodeURIComponent(r.key)}">
     ${showTeam ? pdChip(T, r.team) : ""}
-    <span class="pdn"><b>${esc(r.name)}</b><small>${ND_ROLE[r.role] || ""} · ${r.gp} games${o && showTeam ? ` · ${ndVs(o)} ${esc(ndWhen(o.g))}` : ""}</small></span>
+    <span class="pdn"><b>${esc(r.name)}</b>${tags ? `<span class="pdtags">${tags}</span>` : ""}<small>${ND_ROLE[r.role] || ""} · ${r.gp} games${o && showTeam ? ` · ${ndVs(o)} ${esc(ndWhen(o.g))}` : ""}</small></span>
     <span class="pdst">${(ND_STATS[r.role] || []).map(([k, l]) => `<span><b>${f1(r.avg?.[k])}</b>${l}</span>`).join("")}</span></a>`;
 }
 // a team's likely starters: top QB by attempts, top 2 backs by carries, top 4 receivers by targets
-function ndCore(rows, team) {
-  const t = rows.filter((r) => r.team === team), by = (role, k, n) => t.filter((r) => r.role === role).sort((a, b) => (b.avg?.[k] ?? 0) - (a.avg?.[k] ?? 0)).slice(0, n);
+function ndCore(rows, team, ex = null) {
+  const t = rows.filter((r) => r.team === team && !/out|injured reserve/i.test(ex?.inj?.[team]?.[nkey(r.name)]?.s || "")), by = (role, k, n) => t.filter((r) => r.role === role).sort((a, b) => (b.avg?.[k] ?? 0) - (a.avg?.[k] ?? 0)).slice(0, n);
   return [...by("QB", "patt", 1), ...by("RB", "ratt", 2), ...by("REC", "tgt", 4)];
 }
 function ndDefLine(ab) {
@@ -60,16 +60,25 @@ function ndDefLine(ab) {
   return d ? `<span class="nddef">${esc(ab)} defense: pass #${d.rank_pass} · run #${d.rank_rush} · TDs #${d.rank_td}</span>` : "";
 }
 
-function ndWeekView(rows, T, wk) {
+let ndGame = "";
+function ndWeekView(rows, T, wk, extras = {}) {
   if (!wk.games.length) return `<div class="empty"><h3>No NFL games on the schedule this week</h3><p>Use Teams to browse rosters.</p></div>`;
-  const side = (ab, oppAb) => `<h4 class="pdside">${pdChip(T, ab)} ${esc(T.by[ab]?.name || ab)}</h4>${ndDefLine(oppAb).replace("nddef", "nddef faces")}` + (ndCore(rows, ab).map((r) => ndRow(r, T, wk, false)).join("") || `<p class="note">No player numbers yet.</p>`);
-  return `<p class="blurb">${wk.label}: each team's quarterback, top two backs and top four receivers, with the defense they face (rank 1 = allows the least).</p>` + wk.games.map((g) => `
+  const sel = wk.games.find((g) => g.id === ndGame) ? ndGame : "";
+  const side = (ab, oppAb, ex) => {
+    const outs = rows.filter((r) => r.team === ab && r.gp >= 2 && /out|injured reserve|doubtful/i.test(ex?.inj?.[ab]?.[nkey(r.name)]?.s || ""));
+    return `<h4 class="pdside">${pdChip(T, ab)} ${esc(T.by[ab]?.name || ab)}</h4>${ndDefLine(oppAb).replace("nddef", "nddef faces")}`
+      + (ndCore(rows, ab, ex).map((r) => ndRow(r, T, wk, false, ex)).join("") || `<p class="note">No player numbers yet.</p>`)
+      + (outs.length ? `<p class="pdout"><b>Out or doubtful:</b> ${outs.map((r) => `<a href="#/n/${encodeURIComponent(r.key)}">${esc(r.name)}</a> (${esc(ex.inj[ab][nkey(r.name)].s.toLowerCase())})`).join(", ")}</p>` : "");
+  };
+  const games = sel ? wk.games.filter((g) => g.id === sel) : wk.games;
+  const strip = `<nav class="pdstrip" aria-label="Pick a game"><button data-g="" aria-pressed="${!sel}">All games</button>${wk.games.map((g) => `<button data-g="${g.id}" aria-pressed="${sel === g.id}"><span>${pdChip(T, g.A)} ${pdChip(T, g.H)}</span><small>${esc(ndWhen(g))}</small></button>`).join("")}</nav>`;
+  return strip + `<p class="blurb">${wk.label}: each team's quarterback, top two backs and top four receivers, with the defense they face (rank 1 = allows the least). Players ruled out are dropped from the list; tags come from ESPN's injury report.</p>` + games.map((g) => `
     <section class="pdgame card open">
       <header><span>${pdChip(T, g.A, "")} <b>${esc(T.by[g.A]?.short || g.A)}</b></span><span class="at">${g.state === "pre" ? "@" : `${g.as ?? ""}–${g.hs ?? ""}`}<small>${esc(ndWhen(g))}</small></span><span class="r"><b>${esc(T.by[g.H]?.short || g.H)}</b> ${pdChip(T, g.H, "")}</span></header>
-      <div class="pdsides"><div>${side(g.A, g.H)}</div><div>${side(g.H, g.A)}</div></div>
+      <div class="pdsides"><div>${side(g.A, g.H, extras[g.id])}</div><div>${side(g.H, g.A, extras[g.id])}</div></div>
     </section>`).join("");
 }
-function ndTeamsView(rows, T, wk) {
+function ndTeamsView(rows, T, wk, extras = {}) {
   const tile = (ab) => {
     const t = T.by[ab], o = wk.opp[ab];
     return `<button class="pdteam ${ab === ndTeam ? "on" : ""}" data-t="${ab}" style="--tc:#${t.c1}">${pdChip(T, ab, "")}<span><b>${esc(t.short)}</b><small>${o ? `${ndVs(o)}, ${esc(ndWhen(o.g))}` : "bye week"}</small></span></button>`;
@@ -77,7 +86,7 @@ function ndTeamsView(rows, T, wk) {
   let h = `<div class="pdconfs">${T.confs.map((c) => `<div class="pdconf"><h3>${esc(c.name)}</h3>${c.divs.map((d) => `<div class="pddiv"><h4>${esc(d.name)}</h4><div class="pdtiles">${d.teams.map(tile).join("")}</div></div>`).join("")}</div>`).join("")}</div>`;
   if (ndTeam && T.by[ndTeam]) {
     const t = T.by[ndTeam], o = wk.opp[ndTeam], ros = rows.filter((r) => r.team === ndTeam);
-    const grp = (role, k) => { const g = ros.filter((r) => r.role === role).sort((a, b) => (b.avg?.[k] ?? 0) - (a.avg?.[k] ?? 0)); return g.length ? `<h4 class="ndgrp">${ND_ROLE[role]}</h4>${g.map((r) => ndRow(r, T, wk, false)).join("")}` : ""; };
+    const grp = (role, k) => { const g = ros.filter((r) => r.role === role).sort((a, b) => (b.avg?.[k] ?? 0) - (a.avg?.[k] ?? 0)); return g.length ? `<h4 class="ndgrp">${ND_ROLE[role]}</h4>${g.map((r) => ndRow(r, T, wk, false, o ? extras[o.g.id] : null)).join("")}` : ""; };
     h = `<section class="pdroster card" id="pdroster" style="--tc:#${t.c1}">
       <header>${pdChip(T, ndTeam, "lg")}<div><h2>${esc(t.name)}</h2><small>${ros.length} players${o ? ` · ${wk.label.toLowerCase()} ${o.home ? "vs" : "@"} ${esc(T.by[o.vs]?.name || o.vs)}, ${esc(ndWhen(o.g))}` : ""}</small>${o ? `<div>${ndDefLine(o.vs)}</div>` : ""}</div><button class="pdclose" data-t="" aria-label="Close roster">×</button></header>
       ${grp("QB", "patt")}${grp("RB", "ratt")}${grp("REC", "tgt")}</section>` + h;
@@ -128,16 +137,19 @@ async function renderNflPlayersDir() {
     nflCache = pl; nflDef = df;
     rows = nflCache.filter((r) => r.gp >= 1);
   } catch (e) { $("#plist").innerHTML = errorBox(e); return; }
+  const extras = {};
+  await Promise.all(wk.games.filter((g) => g.state !== "post").map(async (g) => { extras[g.id] = await pdGameExtra("nfl", g).catch(() => null); }));
   const draw = () => {
     main.querySelectorAll("[data-v]").forEach((b) => b.setAttribute("aria-pressed", String(!playerQ.trim() && b.dataset.v === ndView)));
     const el = $("#plist");
-    el.innerHTML = playerQ.trim() ? ndSearch(rows, T, wk, playerQ) : ndView === "teams" ? ndTeamsView(rows, T, wk) : ndView === "leaders" ? ndLeaders(rows.filter((r) => r.gp >= 3)) : ndView === "def" ? ndDefenses(T) : ndWeekView(rows, T, wk);
+    el.innerHTML = playerQ.trim() ? ndSearch(rows, T, wk, playerQ) : ndView === "teams" ? ndTeamsView(rows, T, wk, extras) : ndView === "leaders" ? ndLeaders(rows.filter((r) => r.gp >= 3)) : ndView === "def" ? ndDefenses(T) : ndWeekView(rows, T, wk, extras);
     el.querySelectorAll("[data-t]").forEach((b) => b.onclick = () => {
       ndTeam = b.dataset.t; store.set("props.nteam", ndTeam);
       if (b.dataset.go) { playerQ = ""; $("#pq").value = ""; ndView = "teams"; store.set("props.nview", "teams"); }
       draw();
       if (ndTeam) $("#pdroster")?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
+    el.querySelectorAll(".pdstrip [data-g]").forEach((b) => b.onclick = () => { ndGame = b.dataset.g; draw(); });
     el.querySelectorAll("[data-r]").forEach((b) => b.onclick = () => { nflRole = b.dataset.r; store.set("props.nrole", nflRole); draw(); });
     el.querySelectorAll("[data-d]").forEach((b) => b.onclick = () => { ndDefSort = b.dataset.d; draw(); });
   };

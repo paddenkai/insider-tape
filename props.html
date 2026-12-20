@@ -426,7 +426,7 @@ table.pl { width: 100%; border-collapse: collapse; font-size: 14.5px; margin: 6p
   nav.views .out { display: none; }
 }
 </style>
-<link rel="stylesheet" href="props-x.css?v=202612160042">
+<link rel="stylesheet" href="props-x.css?v=202612201118">
 </head>
 <body>
 <header class="top wrap">
@@ -897,7 +897,7 @@ async function renderPlayer(key) {
     const maxMin = 12, maxPts = Math.max(...(q.pts || [1]), 1);
     let h = `<a class="back" href="#/players">← All players</a>
       <section class="who-h"><h1>${esc(p.name)}</h1><div class="meta">${esc(p.team || "")} · ${p.gp} games · ${f1(p.mpg)} min a game · updated ${ago(p.updated_at)}</div></section>
-      <div class="line4"><div><b>${f1(p.ppg)}</b><span>Points</span></div><div><b>${f1(p.rpg)}</b><span>Rebounds</span></div><div><b>${f1(p.apg)}</b><span>Assists</span></div><div><b>${f1(p.tpg)}</b><span>3s made</span></div></div>`;
+      <div class="line4"><div><b>${f1(p.ppg)}</b><span>Points</span></div><div><b>${f1(p.rpg)}</b><span>Rebounds</span></div><div><b>${f1(p.apg)}</b><span>Assists</span></div><div><b>${f1(p.tpg)}</b><span>3s made</span></div></div><div id="hsbox"></div>`;
 
     if (q.min) {
       const best = rate.indexOf(Math.max(...rate.filter((x) => x != null)));
@@ -911,22 +911,13 @@ async function renderPlayer(key) {
       <p class="blurb">${all ? `He averages ${all.toFixed(2)} points per minute overall. His fastest scoring is in Q${best + 1}. ` : ""}${p.q4?.close != null ? `In close games he plays ${f1(p.q4.close)} min of the 4th (${p.q4.n_close} games)` : ""}${p.q4?.blowout != null ? `; in blowouts, ${f1(p.q4.blowout)} (${p.q4.n_blowout} games)` : ""}${p.q4?.close != null ? "." : ""}</p>`;
     }
 
-    const L = (p.lines || {})[hitStat] || {};
-    h += `<h2 class="sec">How often he clears each line <span>${p.gp} games</span></h2>
-      <div class="controls" style="padding-top:4px"><span class="seg" role="group" aria-label="Stat">${Object.entries(HIT_LABEL).map(([k, l]) => `<button data-h="${k}" aria-pressed="${hitStat === k}">${l}</button>`).join("")}</span></div>
-      <ul class="hits">${Object.entries(L).map(([t, n]) => `<li><span class="t">${t}+</span><span class="track"><i style="width:${n / p.gp * 100}%"></i></span><span class="n"><b>${Math.round(n / p.gp * 100)}%</b> · ${n}/${p.gp}</span></li>`).join("")}</ul>
-      ${hitStat === "pts" && p.pts_sd != null ? `<p class="blurb">Consistency: his scoring usually lands within about ±${Math.round(p.pts_sd)} of his ${f1(p.ppg)} average. ${p.pts_sd / Math.max(p.ppg, 1) > 0.4 ? "That's swingy for his scoring level." : p.pts_sd / Math.max(p.ppg, 1) < 0.25 ? "That's steady for his scoring level." : ""}</p>` : ""}`;
-
     const S = p.splits || {};
     const SPL = [["home", "Home"], ["away", "Away"], ["b2b", "2nd night of back-to-back"], ["rest1", "1 day rest"], ["rest2", "2+ days rest"], ["wins", "Team won"], ["losses", "Team lost"]];
     h += `<h2 class="sec">Splits</h2><table class="hist"><thead><tr><th>Situation</th><th class="r">GP</th><th class="r hide-sm">MIN</th><th class="r">PTS</th><th class="r">REB</th><th class="r">AST</th><th class="r hide-sm">3PM</th></tr></thead><tbody>
       ${SPL.filter(([k]) => S[k]).map(([k, l]) => `<tr><td>${l}</td><td class="r">${S[k].gp}</td><td class="r hide-sm">${f1(S[k].min)}</td><td class="r">${f1(S[k].pts)}</td><td class="r">${f1(S[k].reb)}</td><td class="r">${f1(S[k].ast)}</td><td class="r hide-sm">${f1(S[k].tpm)}</td></tr>`).join("")}</tbody></table>`;
 
-    h += `<h2 class="sec">Last ${(p.log || []).length} games</h2><table class="hist"><thead><tr><th>Date</th><th>Opp</th><th class="r hide-sm">Result</th><th class="r">MIN</th><th class="r">PTS</th><th class="r">REB</th><th class="r">AST</th><th class="r hide-sm">3PM</th></tr></thead><tbody>
-      ${(p.log || []).map((g) => `<tr><td>${new Date(g.d + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" })}${g.rest === 0 ? ` <span class="sub">B2B</span>` : ""}</td><td>${g.home === false ? "@" : "vs"} ${esc(g.opp || "")}</td>
-        <td class="r hide-sm">${g.won == null ? "" : g.won ? `<span class="res-w">W</span>` : `<span class="res-l">L</span>`}</td><td class="r">${Math.round(g.min)}</td><td class="r"><b>${g.pts}</b></td><td class="r">${g.reb}</td><td class="r">${g.ast}</td><td class="r hide-sm">${g.tpm}</td></tr>`).join("")}</tbody></table>`;
     main.innerHTML = h;
-    main.querySelectorAll("[data-h]").forEach((b) => b.onclick = () => { hitStat = b.dataset.h; store.set("props.hitStat", hitStat); renderPlayer(key); });
+    hsMount($("#hsbox"), "nba", p);   // props-hits.js
   } catch (e) { main.innerHTML = errorBox(e); }
 }
 
@@ -958,39 +949,20 @@ async function renderNflPlayer(key) {
       REC: [["recyds", "Rec yds"], ["rec", "Catches"], ["tgt", "Targets"], ["td", "TDs"]],
     }[p.role] || [];
     let h = `${back}<section class="who-h"><h1>${esc(p.name)}</h1><div class="meta">${esc(p.team || "")}${p.pos ? ` · ${esc(p.pos)}` : ""} · ${p.gp} games · updated ${ago(p.updated_at)}</div></section>
-      <div class="line4">${tiles.map(([k, l]) => `<div><b>${f1(a[k])}</b><span>${l} a game</span></div>`).join("")}</div>`;
+      <div class="line4">${tiles.map(([k, l]) => `<div><b>${f1(a[k])}</b><span>${l} a game</span></div>`).join("")}</div><div id="hsbox"></div>`;
     const effs = [];
     if (a.patt >= 10) effs.push(`${f1(a.comp)} of ${f1(a.patt)} passes (${Math.round(a.comp / Math.max(a.patt, 1) * 100)}%), ${f1(e.ypcomp)} yds per completion`);
     if (a.ratt >= 2) effs.push(`${f1(e.ypc)} yds per carry`);
     if (a.tgt >= 1.5) effs.push(`catches ${Math.round(a.rec / Math.max(a.tgt, 0.1) * 100)}% of targets, ${f1(e.ypr)} yds per catch`);
     if (effs.length) h += `<p class="blurb">${effs.join(" · ")}. Per-play averages are shrunk toward the league so a few big plays don't swing them.</p>`;
 
-    const lines = p.lines || {};
-    const order = { QB: ["pyds", "comp", "ptd", "ryds"], RB: ["ryds", "rryds", "ratt", "rec", "td"], REC: ["recyds", "rec", "rryds", "td"] }[p.role] || [];
-    const keys = [...order.filter((k) => lines[k]), ...Object.keys(lines).filter((k) => !order.includes(k))];
-    const hk = keys.includes(nHit) ? nHit : keys[0];
-    if (hk) {
-      const L = lines[hk], sd = (p.sd || {})[hk];
-      h += `<h2 class="sec">How often he clears each line <span>${p.gp} games</span></h2>
-        <div class="controls" style="padding-top:4px"><span class="seg" role="group" aria-label="Stat">${keys.map((k) => `<button data-h="${k}" aria-pressed="${hk === k}">${NSTAT[k] || k}</button>`).join("")}</span></div>
-        <ul class="hits">${Object.entries(L).map(([t, n]) => `<li><span class="t">${t}+</span><span class="track"><i style="width:${n / p.gp * 100}%"></i></span><span class="n"><b>${Math.round(n / p.gp * 100)}%</b> · ${n}/${p.gp}</span></li>`).join("")}</ul>
-        ${sd != null && a[hk] ? `<p class="blurb">Consistency: his ${(NSTAT[hk] || hk).toLowerCase()} usually land within about ±${Math.round(sd)} of his ${f1(a[hk])} average. ${sd / Math.max(a[hk], 1) > 0.5 ? "That's swingy." : sd / Math.max(a[hk], 1) < 0.3 ? "That's steady." : ""}</p>` : ""}`;
-    }
-
     const S = p.splits || {}, cols = (NROLE[p.role] || NROLE.REC).cols.filter(([k]) => ["pyds", "comp", "ptd", "ratt", "ryds", "rec", "recyds", "tgt", "td"].includes(k));
     const SPL = [["home", "Home"], ["away", "Away"], ["wins", "Team won"], ["losses", "Team lost"], ["miss", "A top teammate was out"]];
     h += `<h2 class="sec">Splits</h2><table class="hist"><thead><tr><th>Situation</th><th class="r">GP</th>${cols.map(([, l], i) => `<th class="r ${i >= 3 ? "hide-sm" : ""}">${l.replace(/^(PASS|RUSH|REC) (YDS|TD)$/, "$2")}</th>`).join("")}</tr></thead><tbody>
       ${SPL.filter(([k]) => S[k]).map(([k, l]) => `<tr><td>${l}</td><td class="r">${S[k].gp}</td>${cols.map(([c], i) => `<td class="r ${i >= 3 ? "hide-sm" : ""}">${f1(S[k][c])}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
 
-    const lc = { QB: [["comp", "CMP"], ["patt", "ATT"], ["pyds", "YDS"], ["ptd", "TD"], ["ryds", "RUSH"]],
-                 RB: [["ratt", "CAR"], ["ryds", "YDS"], ["rec", "REC"], ["recyds", "REC YDS"], ["td", "TD"]],
-                 REC: [["tgt", "TGT"], ["rec", "REC"], ["recyds", "YDS"], ["td", "TD"]] }[p.role] || [];
-    h += `<h2 class="sec">Last ${(p.log || []).length} games</h2><table class="hist"><thead><tr><th>Date</th><th>Opp</th><th class="r hide-sm">Result</th>${lc.map(([, l], i) => `<th class="r ${i >= 4 ? "hide-sm" : ""}">${l}</th>`).join("")}</tr></thead><tbody>
-      ${(p.log || []).map((g) => `<tr><td>${new Date(g.d + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" })}</td><td>${g.home === false ? "@" : "vs"} ${esc(g.opp || "")}</td>
-        <td class="r hide-sm">${g.won == null ? "" : `${g.won ? `<span class="res-w">W</span>` : `<span class="res-l">L</span>`} <span class="sub">${g.margin > 0 ? "+" : ""}${g.margin ?? ""}</span>`}</td>
-        ${lc.map(([k], i) => `<td class="r ${i >= 4 ? "hide-sm" : ""}">${i === (p.role === "QB" ? 2 : 1) || (p.role === "REC" && i === 2) ? `<b>${g[k] ?? 0}</b>` : g[k] ?? 0}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
     main.innerHTML = h;
-    main.querySelectorAll("[data-h]").forEach((b) => b.onclick = () => { nHit = b.dataset.h; store.set("props.nhit", nHit); renderNflPlayer(key); });
+    hsMount($("#hsbox"), "nfl", p);   // props-hits.js
   } catch (err) { main.innerHTML = errorBox(err); }
 }
 
@@ -1276,9 +1248,10 @@ window.addEventListener("DOMContentLoaded", () => { route(); renderPulse(); });
 setInterval(() => { if (!document.hidden) renderPulse(); }, 30000);
 rest("props_picks?select=ticker&limit=1000").then((r) => { if (r.length) $("#picksN").textContent = r.length; }).catch(() => {});
 </script>
-<script src="props-games.js?v=202612160042"></script>
-<script src="props-parlay.js?v=202612160042"></script>
-<script src="props-players.js?v=202612160042"></script>
-<script src="props-nfl-players.js?v=202612160042"></script>
+<script src="props-games.js?v=202612201118"></script>
+<script src="props-parlay.js?v=202612201118"></script>
+<script src="props-players.js?v=202612201118"></script>
+<script src="props-nfl-players.js?v=202612201118"></script>
+<script src="props-hits.js?v=202612201118"></script>
 </body>
 </html>

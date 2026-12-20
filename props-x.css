@@ -399,3 +399,69 @@ td.rk { color: var(--ink-3); font-variant-numeric: tabular-nums; width: 1%; }
 .ndgrp { margin: 14px 0 2px; font-size: 13px; font-weight: 650; color: var(--ink-2); }
 .pdtabs button { white-space: nowrap; }
 @media (max-width: 520px) { .pdtabs { gap: 0; overflow-x: auto; } .pdtabs button { padding: 9px 10px 8px; font-size: 14.5px; } .pl.lead td { white-space: nowrap; padding-left: 5px; padding-right: 5px; } }
+
+/* ---------- player hit rates ---------- */
+.htonight { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; padding: 10px 14px; margin: 14px 0 4px; border-radius: 10px; background: var(--paper); border-left: 4px solid var(--buy); font-size: 14px; }
+.htonight span { color: var(--ink-2); }
+.htonight.q { border-left-color: var(--gold); background: var(--gold-wash); }
+.htonight.out { border-left-color: var(--sell); background: var(--sell-wash); }
+.htonight.out span, .htonight.q span { color: var(--ink); font-weight: 600; }
+.hlocks { display: flex; flex-wrap: wrap; gap: 6px; }
+.hlock { font: inherit; font-size: 14px; padding: 7px 11px; border-radius: 8px; border: 1px solid var(--buy); background: var(--buy-wash); color: var(--ink); cursor: pointer; display: inline-flex; gap: 6px; align-items: baseline; }
+.hlock b { color: var(--buy); font-variant-numeric: tabular-nums; }
+.hlocks.near .hlock { border-color: var(--rule); background: var(--sheet); }
+.hlocks.near .hlock b { color: var(--ink); }
+.hlock small { color: var(--ink-3); font-size: 12px; }
+.hnear-h { margin: 12px 0 6px; font-size: 13px; color: var(--ink-2); }
+.hlock:focus-visible, .hstats button:focus-visible, .hgrid tr:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.hstats { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 12px; }
+.hstats button { font: inherit; font-size: 13px; font-weight: 600; padding: 6px 11px; border-radius: 999px; border: 1px solid var(--rule); background: var(--sheet); color: var(--ink-2); cursor: pointer; }
+.hstats button[aria-pressed="true"] { background: var(--ink); color: var(--sheet); border-color: var(--ink); }
+.havg { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.havg span { background: var(--paper); border-radius: 8px; padding: 7px 12px; font-size: 12px; color: var(--ink-3); display: flex; flex-direction: column; }
+.havg b { font-size: 20px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.hgridwrap { overflow-x: auto; }
+.hgrid { width: 100%; border-collapse: separate; border-spacing: 3px; font-variant-numeric: tabular-nums; }
+.hgrid thead th { font-size: 12px; font-weight: 600; color: var(--ink-3); text-align: center; padding: 2px 4px; }
+.hgrid thead th:first-child { text-align: left; }
+.hgrid tbody th { text-align: left; font-size: 15px; padding: 0 10px 0 6px; white-space: nowrap; border-radius: 6px; }
+.hgrid tbody tr { cursor: pointer; }
+.hgrid tbody tr.on th { background: var(--ink); color: var(--sheet); }
+.hc { text-align: center; padding: 6px 4px; border-radius: 6px; min-width: 64px;
+  background: color-mix(in srgb, var(--buy) calc(var(--r) * var(--r) * 70%), var(--sell-wash) calc((1 - var(--r)) * 60%)); }
+.hc b { display: block; font-size: 15px; color: var(--ink); }
+.hc small { font-size: 11px; color: var(--ink-2); }
+.hc.na { background: var(--paper); color: var(--ink-3); }
+.hgrid tbody tr.on .hc { box-shadow: inset 0 0 0 2px var(--ink); }
+.hbars { margin: 16px 0 4px; }
+.hplot { position: relative; height: 170px; display: flex; align-items: flex-end; border-bottom: 1px solid var(--rule); }
+.hb { height: 100%; display: flex; align-items: flex-end; justify-content: center; padding: 0 1.5px; box-sizing: border-box; }
+.hb i { display: block; width: 100%; max-width: 26px; border-radius: 4px 4px 0 0; position: relative; }
+.hb i.h { background: var(--buy); }
+.hb i.m { background: var(--sell); opacity: .8; }
+.hb em { position: absolute; top: -17px; left: 50%; transform: translateX(-50%); font-style: normal; font-size: 11px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.hline { position: absolute; left: 0; right: 0; border-top: 2px dashed var(--ink); z-index: 1; pointer-events: none; }
+.hline span { position: absolute; right: 0; top: -20px; font-size: 11px; font-weight: 700; background: var(--sheet); padding: 0 4px; border-radius: 4px; }
+.hx { display: flex; }
+.hx span { font-size: 10px; color: var(--ink-3); text-align: center; overflow: hidden; white-space: nowrap; }
+.hbars figcaption { font-size: 12px; color: var(--ink-3); margin-top: 6px; }
+@media (max-width: 560px) { .hb em { display: none; } .hx span:nth-child(even) { visibility: hidden; } }
+.hlogwrap { overflow-x: auto; }
+.hlog td, .hlog th { white-space: nowrap; }
+
+/* ---------- game switcher, injury + starter tags ---------- */
+.pdstrip { display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 10px; margin-bottom: 6px; position: sticky; top: 0; z-index: 3; background: var(--paper); scrollbar-width: thin; }
+.pdstrip button { font: inherit; flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 7px 10px; border-radius: 9px; border: 1px solid var(--rule); background: var(--sheet); color: var(--ink); cursor: pointer; font-size: 13px; font-weight: 650; }
+.pdstrip button span { display: flex; gap: 3px; }
+.pdstrip button small { font-size: 11px; font-weight: 500; color: var(--ink-3); }
+.pdstrip button[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); background: var(--paper); }
+.pdstrip button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.pdtags { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 1px; }
+.pdtags .pill { font-size: 11px; font-weight: 650; padding: 1px 7px; border-radius: 999px; line-height: 1.5; }
+.pill.out { background: var(--sell-wash); color: var(--sell); }
+.pill.q { background: var(--gold-wash); color: var(--ink); }
+.pill.st { background: var(--buy-wash); color: var(--buy); }
+.pdout { font-size: 12.5px; color: var(--ink-2); margin: 8px 0 6px; line-height: 1.5; }
+.pdout b { color: var(--sell); }
+.pdout a { color: var(--ink-2); }
+@media (max-width: 560px) { .hc { min-width: 0; padding: 5px 2px; } .hc b { font-size: 13.5px; } .hc small { font-size: 10px; } .hgrid { border-spacing: 2px; } .hgrid tbody th { padding: 0 6px 0 2px; font-size: 14px; } .hgrid thead th { font-size: 11px; padding: 2px 1px; } }
