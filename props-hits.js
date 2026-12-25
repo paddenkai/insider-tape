@@ -274,3 +274,64 @@ async function hsMount(el, lg, p) {
   };
   draw();
 }
+
+// ---------- streak chips for the Players tab game cards ----------
+// Each player row gets his "every game" lines and active streaks for the stats Kalshi lists, tagged with tonight's matchup.
+const HC_STATS = { nba: ["pts", "reb", "ast", "fg3", "pra", "stl", "blk"], nfl: ["passingYards", "passingTouchdowns", "completions", "rushingYards", "rushingAttempts", "receptions", "receivingYards", "anytd"] };
+const HC_SHORT = { pts: "PTS", reb: "REB", ast: "AST", fg3: "3PM", pra: "PRA", stl: "STL", blk: "BLK", receptions: "REC", receivingYards: "REC YDS", rushingYards: "RUSH YDS",
+  rushingAttempts: "CARRIES", passingYards: "PASS YDS", passingTouchdowns: "PASS TD", completions: "CMP", anytd: "TD" };
+async function hcChips(lg, name, team, role, opp) {
+  const id = await hsEspnId(lg, name);
+  if (!id) return "";
+  const now = new Date(), season = lg === "nba" ? (now.getMonth() >= 7 ? now.getFullYear() + 1 : now.getFullYear()) : (now.getMonth() >= 2 ? now.getFullYear() : now.getFullYear() - 1);
+  const [gl, M] = await Promise.all([cget(`${ESPN_WEB[lg]}/athletes/${id}/gamelog?season=${season}`, 1800e3).catch(() => null), hmLoad(lg, { name, team, role }).catch(() => null)]);
+  const cur = hsParse(lg, gl);
+  if (cur.length < 4) return `<span class="hc2 none">${cur.length ? `Only ${cur.length} games this season` : "No games yet"}</span>`;
+  const chips = [];
+  for (const k of HC_STATS[lg]) {
+    const def = HS[lg].find((s) => s[0] === k);
+    if (!def) continue;
+    const [, , step, f] = def, vals = cur.map(f), avg = vals.reduce((a, v) => a + v, 0) / vals.length;
+    if (avg <= 0) continue;
+    const mn = Math.min(...vals), every = Math.floor(mn / step) * step || (mn >= 1 ? 1 : 0);
+    const m = opp && M ? hmOne(lg, M, k, opp) : null;
+    const tag = m && m.tier !== "mid" ? ` <i class="${m.tier}">${m.tier === "soft" ? "easy" : "tough"} D</i>` : "";
+    // every-game line, only if it's a real line for him (at least 40% of his average)
+    if (every >= 1 && every >= 0.4 * avg) chips.push({ s: every / avg + 1, h: `<span class="hc2 ${m?.tier || ""}"><b>${every}+ ${HC_SHORT[k]}</b> every game${tag}</span>` });
+    // best active streak above that: highest line he's cleared in 5+ straight games
+    let best = null;
+    for (let L = (every || 0) + step; L <= Math.max(...vals); L += step) {
+      let n = 0; for (let i = vals.length - 1; i >= 0 && vals[i] >= L; i--) n++;
+      if (n >= 5) best = { L, n }; else if (best) break;
+    }
+    if (best) chips.push({ s: best.L / avg + best.n / 20 + 1.5, h: `<span class="hc2 hot ${m?.tier || ""}"><b>${best.L}+ ${HC_SHORT[k]}</b> ${best.n} straight${tag}</span>` });
+  }
+  if (!chips.length) return `<span class="hc2 none">No every-game lines or 5-game streaks</span>`;
+  return chips.sort((a, b) => b.s - a.s).slice(0, 4).map((c) => c.h).join("");
+}
+// fill every .pdchips placeholder under root as it scrolls into view, a few players at a time
+function hcFill(lg, root, oppOf) {
+  const els = [...root.querySelectorAll(".pdchips[data-n]:not([data-done])")];
+  if (!els.length) return;
+  let active = 0;
+  const queue = [];
+  const pump = () => {
+    while (active < 6 && queue.length) {
+      const el = queue.shift();
+      active++;
+      hcChips(lg, el.dataset.n, el.dataset.t, el.dataset.r, oppOf(el.dataset.t))
+        .then((h) => { el.innerHTML = h; }).catch(() => { el.innerHTML = ""; })
+        .finally(() => { active--; pump(); });
+    }
+  };
+  const io = "IntersectionObserver" in window ? new IntersectionObserver((ents) => {
+    for (const e of ents) if (e.isIntersecting) { io.unobserve(e.target); queue.push(e.target); }
+    pump();
+  }, { rootMargin: "400px 0px" }) : null;
+  for (const el of els) {
+    el.dataset.done = "1";
+    el.innerHTML = `<span class="hc2 load">Checking streaks…</span>`;
+    if (io) io.observe(el); else queue.push(el);
+  }
+  if (!io) pump();
+}

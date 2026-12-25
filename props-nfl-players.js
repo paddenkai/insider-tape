@@ -48,7 +48,7 @@ function ndRow(r, T, wk, showTeam, ex = null) {
   return `<a class="pdrow" href="#/n/${encodeURIComponent(r.key)}">
     ${showTeam ? pdChip(T, r.team) : ""}
     <span class="pdn"><b>${esc(r.name)}</b>${tags ? `<span class="pdtags">${tags}</span>` : ""}<small>${ND_ROLE[r.role] || ""} · ${r.gp} games${o && showTeam ? ` · ${ndVs(o)} ${esc(ndWhen(o.g))}` : ""}</small></span>
-    <span class="pdst">${(ND_STATS[r.role] || []).map(([k, l]) => `<span><b>${f1(r.avg?.[k])}</b>${l}</span>`).join("")}</span></a>`;
+    <span class="pdst">${(ND_STATS[r.role] || []).map(([k, l]) => `<span><b>${f1(r.avg?.[k])}</b>${l}</span>`).join("")}</span>${o && o.g.state !== "post" ? `<span class="pdchips" data-n="${esc(r.name)}" data-t="${esc(r.team)}" data-r="${esc(r.role || "")}"></span>` : ""}</a>`;
 }
 // a team's likely starters: top QB by attempts, top 2 backs by carries, top 4 receivers by targets
 function ndCore(rows, team, ex = null) {
@@ -150,6 +150,7 @@ async function renderNflPlayersDir() {
       if (ndTeam) $("#pdroster")?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
     el.querySelectorAll(".pdstrip [data-g]").forEach((b) => b.onclick = () => { ndGame = b.dataset.g; draw(); });
+    if (typeof hcFill === "function") hcFill("nfl", el, (t) => wk.opp[t]?.vs);
     el.querySelectorAll("[data-r]").forEach((b) => b.onclick = () => { nflRole = b.dataset.r; store.set("props.nrole", nflRole); draw(); });
     el.querySelectorAll("[data-d]").forEach((b) => b.onclick = () => { ndDefSort = b.dataset.d; draw(); });
   };
