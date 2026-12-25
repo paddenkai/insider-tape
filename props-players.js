@@ -5,7 +5,7 @@
 // errorBox, leagueSeg, wireLeague, playersCache, playerSort, playerQ, PCOLS, ESPN_API.
 
 let pdView = store.get("props.pview", "tonight"), pdTeam = store.get("props.pteam", "");
-let _pdTeams = null, _pdSlate = null, _pdPos = null;
+let _pdTeams = null, _pdSlate = null, _pdPos = null, _pdDvp = null;
 
 const PD_COLORS = {"ATL":["c8102e","fdb927"],"BOS":["008348","ffffff"],"BKN":["000000","ffffff"],"CHA":["008ca8","1d1060"],"CHI":["ce1141","000000"],"CLE":["860038","bc945c"],"DAL":["0064b1","bbc4ca"],"DEN":["0e2240","fec524"],"DET":["1d428a","c8102e"],"GS":["fdb927","1d428a"],"HOU":["ce0e2d","000000"],"IND":["0c2340","ffd520"],"LAC":["12173f","c8102e"],"LAL":["552583","fdb927"],"MEM":["5d76a9","12173f"],"MIA":["98002e","000000"],"MIL":["00471b","eee1c6"],"MIN":["266092","79bc43"],"NO":["0a2240","b4975a"],"NY":["1d428a","f58426"],"OKC":["007ac1","ef3b24"],"ORL":["0150b5","9ca0a3"],"PHI":["1d428a","e01234"],"PHX":["29127a","e56020"],"POR":["e03a3e","000000"],"SAC":["5a2d81","6a7a82"],"SA":["000000","c4ced4"],"TOR":["d91244","000000"],"UTAH":["4e008e","79a3dc"],"WSH":["e31837","002b5c"]};   // ESPN team colors (ESPN's /teams endpoint can't be read from a browser)
 async function pdTeamsInfo() {
@@ -86,8 +86,14 @@ function pdTags(ex, ab, name) {
 // ---------- pieces ----------
 const pdPosOf = (r) => { const p = _pdPos?.[nkey(r.name)]?.pos || ""; return /^C/.test(p) ? "C" : /^(G|PG|SG)/.test(p) ? "G" : p ? "F" : ""; };
 function pdChip(T, ab, cls = "sm") { const t = T.by[ab]; return chip(ab, t?.c1, t?.c2, cls); }
+function pdMatch(r, o) {
+  if (!o || !_pdDvp || typeof hmOne !== "function") return "";
+  const M = { dvp: _pdDvp, pos: pdPosOf(r) }, bits = [];
+  for (const [k, l] of [["pts", "PTS"], ["reb", "REB"], ["ast", "AST"]]) { const m = hmOne("nba", M, k, o.vs); if (m && m.tier === "soft") bits.push(`<span class="hmtag soft" title="${o.vs} allows the ${hmOrd(m.rk)} most ${l} to ${HM_POS[M.pos]}">${l} easy matchup</span>`); }
+  return bits.join("");
+}
 function pdRow(r, T, slate, showTeam = true, ex = null) {
-  const o = slate?.opp[r.team], pos = pdPosOf(r), tags = ex ? pdTags(ex, r.team, r.name) : "";
+  const o = slate?.opp[r.team], pos = pdPosOf(r), tags = (ex ? pdTags(ex, r.team, r.name) : "") + pdMatch(r, o);
   return `<a class="pdrow" href="#/p/${encodeURIComponent(r.key)}">
     ${showTeam ? pdChip(T, r.team) : ""}
     <span class="pdn"><b>${esc(r.name)}</b>${tags ? `<span class="pdtags">${tags}</span>` : ""}<small>${pos ? `${pos} · ` : ""}${f1(r.mpg)} min${o && showTeam ? ` · ${slate.label.toLowerCase()} ${o.home ? "vs" : "@"} ${esc(o.vs)}` : ""}</small></span>
@@ -165,6 +171,7 @@ async function renderPlayersDir() {
   wireLeague(main);
   let T, slate, rows;
   try {
+    _pdDvp = _pdDvp || await site("nba:dvp").then((d) => d?.teams ? d : null).catch(() => null);
     [playersCache, T, slate] = await Promise.all([playersCache || rest("props_players?select=key,name,team,gp,mpg,ppg,rpg,apg,tpg&limit=2000"), pdTeamsInfo(), pdSlate().catch(() => ({ games: [], opp: {}, label: "Tonight" })), pdPositions().catch(() => null)]);
     rows = playersCache.filter((r) => r.gp >= 3);
   } catch (e) { $("#plist").innerHTML = errorBox(e); return; }
