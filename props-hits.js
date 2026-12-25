@@ -156,15 +156,79 @@ function hsLogTable(lg, cur, role) {
     ${rows.map((g) => `<tr><td>${new Date(g.d).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</td><td>${g.home ? "vs" : "@"} ${esc(g.opp || "")}</td><td class="r">${g.res === "W" ? `<span class="res-w">W</span>` : g.res === "L" ? `<span class="res-l">L</span>` : esc(g.res || "")} <span class="sub">${esc(g.score || "")}</span></td>${cols.map(([k]) => `<td class="r">${cell(g, k)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
 }
 
+// ---------- matchups ----------
+// defense vs his position, from the site's nightly numbers. rank 1 = allows the most (easiest), last = allows the least
+const HM_KEYS = {
+  nba: { pts: ["pts"], reb: ["reb"], ast: ["ast"], fg3: ["fg3"], pra: ["pts", "reb", "ast"], pr: ["pts", "reb"], pa: ["pts", "ast"], ra: ["reb", "ast"] },
+  nfl: { passingYards: ["pyds"], passingTouchdowns: ["ptd"], rushingYards: ["ryds"], receptions: ["rec"], receivingYards: ["recyds"],
+    anytd: ["td"], rry: ["ryds", "recyds"] },
+};
+async function hmLoad(lg, p) {
+  const [dvp, teams, sp] = await Promise.all([site(`${lg}:dvp`).catch(() => null), site(`${lg}:teams`).catch(() => null), site(`${lg}:players`).catch(() => null)]);
+  let pos = "";
+  for (const q of Object.values(sp || {})) if (q && q.n && nkey(q.n) === nkey(p.name)) { pos = q.p || ""; break; }
+  if (lg === "nba") pos = /^C/.test(pos) ? "C" : /^(G|PG|SG)/.test(pos) ? "G" : pos ? "F" : "";
+  else pos = ["QB", "RB", "WR", "TE"].includes(pos) ? pos : p.pos && ["QB", "RB", "WR", "TE"].includes(p.pos) ? p.pos : { QB: "QB", RB: "RB", REC: "WR" }[p.role] || "";
+  return { dvp, teams, pos };
+}
+// how team `ab` defends his position on stat `k`: per game allowed, vs league, rank among all teams
+function hmOne(lg, M, k, ab) {
+  const keys = HM_KEYS[lg][k], T = M?.dvp?.teams, pos = M?.pos;
+  if (!keys || !T || !pos || !T[ab]?.[pos]) return null;
+  const sum = (t) => { let v = 0; for (const s of keys) { const c = T[t]?.[pos]?.[s]; if (!c) return null; v += c.v; } return v; };
+  const all = Object.keys(T).map((t) => [t, sum(t)]).filter(([, v]) => v != null).sort((a, b) => b[1] - a[1]);
+  const i = all.findIndex(([t]) => t === ab);
+  if (i < 0) return null;
+  const avg = all.reduce((a, [, v]) => a + v, 0) / all.length, n = all.length, rk = i + 1;
+  return { v: all[i][1], avg, x: all[i][1] / avg, rk, n, tier: rk <= Math.round(n / 3) && all[i][1] / avg >= 1.03 ? "soft" : rk > Math.round(2 * n / 3) && all[i][1] / avg <= 0.97 ? "tough" : "mid" };
+}
+const hmOrd = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th"}`;
+const HM_TIER = { soft: "Easy matchup", mid: "Average matchup", tough: "Tough matchup" };
+const HM_POS = { G: "guards", F: "forwards", C: "centers", QB: "QBs", RB: "RBs", WR: "WRs", TE: "TEs" };
+function hmCard(lg, M, k, label, opp) {
+  const m = hmOne(lg, M, k, opp);
+  if (!m) return "";
+  const pctv = Math.round((m.x - 1) * 100), dec = m.v >= 20 ? 0 : 1;
+  return `<div class="hmc ${m.tier}"><div class="hmt"><b>${esc(label)}</b><span class="pill ${m.tier === "soft" ? "soft" : m.tier === "tough" ? "tough" : ""}">${HM_TIER[m.tier]}</span></div>
+    <div class="hmv"><b>${m.v.toFixed(dec)}</b> allowed a game to ${HM_POS[M.pos]} <span class="${pctv >= 0 ? "pos" : "neg"}">${pctv >= 0 ? "+" : "−"}${Math.abs(pctv)}% vs avg</span></div>
+    <div class="hmrank" aria-label="${hmOrd(m.rk)} most allowed of ${m.n}"><i style="left:${(m.rk - 1) / (m.n - 1) * 100}%"></i></div>
+    <div class="hmlab"><span>Allows most</span><span>${hmOrd(m.rk)} of ${m.n}</span><span>Allows least</span></div></div>`;
+}
+// his record at line L against easy / average / tough defenses (current ranks applied to each past opponent)
+function hmSplit(lg, M, k, f, L, games) {
+  const out = { soft: [], mid: [], tough: [] };
+  for (const g of games) { const m = hmOne(lg, M, k, g.opp); if (m) out[m.tier].push(g); }
+  return Object.fromEntries(Object.entries(out).map(([t, a]) => [t, { n: a.length, h: a.filter((g) => f(g) >= L).length, avg: a.length ? a.reduce((s, g) => s + f(g), 0) / a.length : null }]));
+}
+function hmStreak(cur, f, L) { let n = 0; for (let i = cur.length - 1; i >= 0 && f(cur[i]) >= L; i--) n++; let miss = 0; for (let i = cur.length - 1; i >= 0 && f(cur[i]) < L; i--) miss++; return { n, miss }; }
+function hmBlock(lg, M, k, label, f, L, cur, prev, tn) {
+  const st = hmStreak(cur, f, L), sp = hmSplit(lg, M, k, f, L, [...prev, ...cur]);
+  const tonight = tn ? hmOne(lg, M, k, tn.opp) : null;
+  const l10 = cur.slice(-10), r10 = l10.filter((g) => f(g) >= L).length;
+  const streakTxt = st.n ? `<b>${st.n} straight</b> games at ${L}+` : `missed ${L}+ in his last <b>${st.miss}</b>`;
+  const form = r10 >= 9 ? "hot" : r10 <= 4 ? "cold" : "steady";
+  let verdict = "";
+  if (tonight) {
+    const t = sp[tonight.tier], rate = t.n ? t.h / t.n : null;
+    const good = tonight.tier === "soft", bad = tonight.tier === "tough";
+    verdict = `${form === "hot" ? "Hot streak" : form === "cold" ? "Cold stretch" : "Steady form"} ${good ? "and an easy matchup" : bad ? "into a tough matchup" : "and an average matchup"}: ${esc(tn.opp)} allows the ${hmOrd(tonight.rk)} most ${esc(label.toLowerCase())} to ${HM_POS[M.pos]}.`
+      + (t.n ? ` Against ${tonight.tier === "soft" ? "easy" : tonight.tier === "tough" ? "tough" : "average"} defenses he's cleared ${L}+ in <b>${t.h} of ${t.n}</b> (${Math.round(rate * 100)}%), averaging ${f1(t.avg)}.` : "");
+  }
+  const bar = (t, name) => { const x = sp[t]; const r = x.n ? x.h / x.n : 0; return `<div class="hms ${tonight?.tier === t ? "now" : ""}"><span class="hmsn">${name}${tonight?.tier === t ? " · tonight" : ""}</span><span class="hmst"><i class="${t}" style="width:${r * 100}%"></i></span><span class="hmsv">${x.n ? `<b>${Math.round(r * 100)}%</b> ${x.h}/${x.n} · avg ${f1(x.avg)}` : "no games"}</span></div>`; };
+  return `<div class="hmblock"><div class="hmhead"><span class="hmform ${form}">${form === "hot" ? "Hot" : form === "cold" ? "Cold" : "Steady"}</span><span>${streakTxt} · ${r10}/${l10.length} in his last ${l10.length}</span></div>
+    ${verdict ? `<p class="hmverdict">${verdict}</p>` : ""}
+    <div class="hmsplit"><div class="hmsplit-h">${L}+ ${esc(label.toLowerCase())} by how good the defense is (this season and last)</div>${bar("soft", "Easy defenses")}${bar("mid", "Average")}${bar("tough", "Tough defenses")}</div></div>`;
+}
+
 // ---------- mount ----------
 // el: container; lg: nba|nfl; p: the props_players / props_nfl_players row
 async function hsMount(el, lg, p) {
   el.innerHTML = `<h2 class="sec">Hit rates <span>loading every game from ESPN…</span></h2><div class="skel" style="height:240px"></div>`;
-  let id, logs, tn;
+  let id, logs, tn, M;
   try {
     id = await hsEspnId(lg, p.name);
     if (!id) throw new Error("couldn't find him on ESPN");
-    [logs, tn] = await Promise.all([hsLogs(lg, id), hsTonight(lg, p.team, p.name).catch(() => null)]);
+    [logs, tn, M] = await Promise.all([hsLogs(lg, id), hsTonight(lg, p.team, p.name).catch(() => null), hmLoad(lg, p).catch(() => null)]);
   } catch (e) { el.innerHTML = `<h2 class="sec">Hit rates</h2><div class="card note">Couldn't load his game log: ${esc(e.message)}</div>`; return; }
   const { cur, prev } = logs;
   if (!cur.length) { el.innerHTML = `<h2 class="sec">Hit rates</h2><div class="card note">No games played this season yet.</div>`; return; }
@@ -184,15 +248,23 @@ async function hsMount(el, lg, p) {
         <span>${st ? `${esc(st.s)}${st.why ? ` (${esc(st.why)})` : ""} on the injury report` : "Not on the injury report"}</span></div>`;
     }
     const sure = locks.filter((x) => !x.near), near = locks.filter((x) => x.near);
+    if (tn && M?.pos) {
+      const cards = stats.map(([sk, sl]) => hmCard(lg, M, sk, sl, tn.opp)).filter(Boolean).join("");
+      const TM = M.teams?.[tn.opp], R = TM?.rank || {}, nT = Object.keys(M.teams || {}).length;
+      const ctx = lg === "nba" ? (TM ? `${esc(tn.opp)} plays at the ${hmOrd(R.pace)} fastest pace and has the ${hmOrd(R.drtg)} best defense (${f1(TM.drtg)} points allowed per 100 possessions).` : "")
+        : (TM ? `${esc(tn.opp)} allows ${f1(TM.pass_allowed)} pass yds (${hmOrd(R.pass_allowed)} fewest) and ${f1(TM.rush_allowed)} rush yds (${hmOrd(R.rush_allowed)} fewest) a game.` : "");
+      if (cards) h += `<h2 class="sec">Matchup vs ${esc(tn.opp)} <span>how ${esc(tn.opp)} defends ${HM_POS[M.pos]}</span></h2>${ctx ? `<p class="blurb">${ctx}</p>` : ""}<div class="hmgrid">${cards}</div>`;
+    }
     h += `<h2 class="sec">Every game this season <span>lines he's cleared in all ${cur.length} games</span></h2>
-      ${sure.length ? `<div class="hlocks">${sure.map((x) => `<button class="hlock" data-k="${x.k}" data-l="${x.L}"><b>${x.L}+</b> ${esc(x.label)}</button>`).join("")}</div>` : `<p class="note">No stat he's cleared every game yet.</p>`}
-      ${near.length ? `<p class="hnear-h">One notch higher, hit in nearly every recent game:</p><div class="hlocks near">${near.map((x) => `<button class="hlock" data-k="${x.k}" data-l="${x.L}"><b>${x.L}+</b> ${esc(x.label)} <small>${x.l10n}/${x.l10len} last 10 · ${x.near}/${x.n} season</small></button>`).join("")}</div>` : ""}`;
+      ${sure.length ? `<div class="hlocks">${sure.map((x) => { const m = tn ? hmOne(lg, M, x.k, tn.opp) : null; return `<button class="hlock" data-k="${x.k}" data-l="${x.L}"><b>${x.L}+</b> ${esc(x.label)}${m ? ` <span class="hmtag ${m.tier}" title="${HM_TIER[m.tier]}: ${hmOrd(m.rk)} most allowed">${m.tier === "soft" ? "easy" : m.tier === "tough" ? "tough" : "avg"} D</span>` : ""}</button>`; }).join("")}</div>` : `<p class="note">No stat he's cleared every game yet.</p>`}
+      ${near.length ? `<p class="hnear-h">One notch higher, hit in nearly every recent game:</p><div class="hlocks near">${near.map((x) => { const m = tn ? hmOne(lg, M, x.k, tn.opp) : null; return `<button class="hlock" data-k="${x.k}" data-l="${x.L}"><b>${x.L}+</b> ${esc(x.label)}${m ? ` <span class="hmtag ${m.tier}">${m.tier === "soft" ? "easy" : m.tier === "tough" ? "tough" : "avg"} D</span>` : ""} <small>${x.l10n}/${x.l10len} last 10 · ${x.near}/${x.n} season</small></button>`; }).join("")}</div>` : ""}`;
     h += `<h2 class="sec">Hit rates <span>${esc(label)} · tap a line to chart it</span></h2>
       <div class="hstats" role="group" aria-label="Stat">${stats.map(([sk, sl]) => `<button data-s="${sk}" aria-pressed="${sk === k}">${esc(sl)}</button>`).join("")}</div>
       <div class="havg"><span><b>${f1(avg(cur.slice(-5)))}</b>last 5 avg</span><span><b>${f1(avg(cur.slice(-10)))}</b>last 10 avg</span><span><b>${f1(avg(cur))}</b>season avg</span>${prev.length ? `<span><b>${f1(avg(prev))}</b>last season</span>` : ""}${vsOpp.length ? `<span><b>${f1(avg(vsOpp))}</b>vs ${esc(tn.opp)} (${vsOpp.length})</span>` : ""}</div>
       <div class="hgridwrap"><table class="hgrid"><thead><tr><th>Line</th><th>Last 5</th><th>Last 10</th><th>Season</th>${prev.length ? "<th>Last season</th>" : ""}${vsOpp.length ? `<th>vs ${esc(tn.opp)}</th>` : ""}</tr></thead><tbody>
       ${ladder.map((x) => `<tr data-l="${x}" class="${x === L ? "on" : ""}" tabindex="0"><th>${x}+</th>${hsCell(hsRate(cur.slice(-5), f, x))}${hsCell(hsRate(cur.slice(-10), f, x))}${hsCell(hsRate(cur, f, x))}${prev.length ? hsCell(hsRate(prev, f, x)) : ""}${vsOpp.length ? hsCell(hsRate(vsOpp, f, x)) : ""}</tr>`).join("")}
       </tbody></table></div>
+      ${M?.pos && HM_KEYS[lg][k] ? hmBlock(lg, M, k, label, f, L, cur, prev, tn) : `<div class="hmblock"><div class="hmhead">${(() => { const st = hmStreak(cur, f, L), l10 = cur.slice(-10); return `${st.n ? `<b>${st.n} straight</b> games at ${L}+` : `missed ${L}+ in his last <b>${st.miss}</b>`} · ${l10.filter((g) => f(g) >= L).length}/${l10.length} in his last ${l10.length}`; })()}</div></div>`}
       ${hsBars(cur, f, L, label)}
       <h2 class="sec">Game log <span>all ${cur.length} games this season, newest first</span></h2>${hsLogTable(lg, cur, p.role)}`;
     el.innerHTML = h;
