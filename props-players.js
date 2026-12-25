@@ -97,7 +97,7 @@ function pdRow(r, T, slate, showTeam = true, ex = null) {
   return `<a class="pdrow" href="#/p/${encodeURIComponent(r.key)}">
     ${showTeam ? pdChip(T, r.team) : ""}
     <span class="pdn"><b>${esc(r.name)}</b>${tags ? `<span class="pdtags">${tags}</span>` : ""}<small>${pos ? `${pos} · ` : ""}${f1(r.mpg)} min${o && showTeam ? ` · ${slate.label.toLowerCase()} ${o.home ? "vs" : "@"} ${esc(o.vs)}` : ""}</small></span>
-    <span class="pdst"><span><b>${f1(r.ppg)}</b>PTS</span><span><b>${f1(r.rpg)}</b>REB</span><span><b>${f1(r.apg)}</b>AST</span><span class="hide-sm"><b>${f1(r.tpg)}</b>3PM</span></span></a>`;
+    <span class="pdst"><span><b>${f1(r.ppg)}</b>PTS</span><span><b>${f1(r.rpg)}</b>REB</span><span><b>${f1(r.apg)}</b>AST</span><span class="hide-sm"><b>${f1(r.tpg)}</b>3PM</span></span>${o && o.g.state !== "post" ? `<span class="pdchips" data-n="${esc(r.name)}" data-t="${esc(r.team)}" data-r=""></span>` : ""}</a>`;
 }
 const pdTime = (g) => g.state === "pre" ? new Date(g.date).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : g.state === "in" ? `Live · ${g.detail || ""}` : "Final";
 
@@ -189,6 +189,7 @@ async function renderPlayersDir() {
       if (pdTeam) $("#pdroster")?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
     el.querySelectorAll(".pdstrip [data-g]").forEach((b) => b.onclick = () => { pdGame = b.dataset.g; draw(); });
+    if (typeof hcFill === "function") hcFill("nba", el, (t) => slate.opp[t]?.vs);
     el.querySelectorAll("[data-x]").forEach((b) => b.onclick = () => { const c = b.closest(".pdgame"); c.classList.toggle("open"); b.textContent = c.classList.contains("open") ? "Show top 6" : "Show full rotation"; });
     el.querySelectorAll("[data-s]").forEach((b) => b.onclick = () => { playerSort = b.dataset.s; store.set("props.psort", playerSort); draw(); });
   };
