@@ -357,10 +357,10 @@ table.ladder .r, .pllegs .r { text-align: right; }
 .pdst b { font-size: 15px; color: var(--ink); letter-spacing: 0; }
 .pdlist { padding: 4px 12px; }
 .pdgame { padding: 0; margin-bottom: 16px; overflow: hidden; }
-.pdgame header { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--rule); font-size: 17px; }
-.pdgame header .r { text-align: right; }
-.pdgame header .at { text-align: center; font-weight: 700; color: var(--ink-2); display: flex; flex-direction: column; font-variant-numeric: tabular-nums; }
-.pdgame header .at small { font-size: 12px; font-weight: 500; color: var(--ink-3); }
+.pdgame header, .pdgame .pdhead { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--rule); font-size: 17px; }
+.pdgame header .r, .pdgame .pdhead .r { text-align: right; }
+.pdgame header .at, .pdgame .pdhead .at { text-align: center; font-weight: 700; color: var(--ink-2); display: flex; flex-direction: column; font-variant-numeric: tabular-nums; }
+.pdgame header .at small, .pdgame .pdhead .at small { font-size: 12px; font-weight: 500; color: var(--ink-3); }
 .pdsides { display: grid; grid-template-columns: 1fr 1fr; }
 .pdsides > div { padding: 4px 14px; min-width: 0; }
 .pdsides > div + div { border-left: 1px solid var(--rule); }
@@ -515,3 +515,9 @@ td.rk { color: var(--ink-3); font-variant-numeric: tabular-nums; width: 1%; }
 .hc2 i.soft { color: var(--buy); }
 .hc2 i.tough { color: var(--sell); }
 .hc2.load, .hc2.none { border-style: dashed; color: var(--ink-3); background: none; }
+
+.pdgame .pdhead { color: var(--ink); text-decoration: none; }
+.pdgame .pdhead:hover { background: var(--paper); }
+.pdgame .pdhead:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.pdgame .pdhead .at small::after { content: " · game page ›"; }
+.pdmore { font-weight: 650; color: var(--ink) !important; }

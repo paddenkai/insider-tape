@@ -125,9 +125,9 @@ function pdTonight(rows, T, slate, extras) {
   const games = sel ? slate.games.filter((g) => g.id === sel) : slate.games;
   return pdStrip(T, slate.games, sel, "Pick a game") + `<p class="blurb">${sel ? "" : `${slate.label}'s ${slate.games.length} games. `}Starters first, then the bench by minutes. Injury tags come from ESPN's injury report; starters are confirmed once ESPN posts the lineup, otherwise it's who started his team's last game.</p>` + games.map((g) => `
     <section class="pdgame card ${sel ? "open" : ""}">
-      <header><span>${pdChip(T, g.A, "")} <b>${esc(T.by[g.A]?.short || g.A)}</b></span><span class="at">${g.state === "pre" ? "@" : `${g.as ?? ""}–${g.hs ?? ""}`}<small>${esc(pdTime(g))}</small></span><span class="r"><b>${esc(T.by[g.H]?.short || g.H)}</b> ${pdChip(T, g.H, "")}</span></header>
+      <a class="pdhead" href="#/g/nba/${g.id}" aria-label="Open the ${esc(g.A)} @ ${esc(g.H)} game page"><span>${pdChip(T, g.A, "")} <b>${esc(T.by[g.A]?.short || g.A)}</b></span><span class="at">${g.state === "pre" ? "@" : `${g.as ?? ""}–${g.hs ?? ""}`}<small>${esc(pdTime(g))}</small></span><span class="r"><b>${esc(T.by[g.H]?.short || g.H)}</b> ${pdChip(T, g.H, "")}</span></a>
       <div class="pdsides"><div>${side(g.A, extras[g.id])}</div><div>${side(g.H, extras[g.id])}</div></div>
-      <div class="pdfoot">${sel ? "<span></span>" : `<button class="pdexp" data-x="1">Show full rotation</button>`}<a class="pdmore" href="#/games">Open the matchup on Games</a></div>
+      <div class="pdfoot">${sel ? "<span></span>" : `<button class="pdexp" data-x="1">Show full rotation</button>`}<a class="pdmore" href="#/g/nba/${g.id}">Open game page</a></div>
     </section>`).join("");
 }
 function pdTeamsView(rows, T, slate, extras = {}) {
