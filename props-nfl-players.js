@@ -74,8 +74,9 @@ function ndWeekView(rows, T, wk, extras = {}) {
   const strip = `<nav class="pdstrip" aria-label="Pick a game"><button data-g="" aria-pressed="${!sel}">All games</button>${wk.games.map((g) => `<button data-g="${g.id}" aria-pressed="${sel === g.id}"><span>${pdChip(T, g.A)} ${pdChip(T, g.H)}</span><small>${esc(ndWhen(g))}</small></button>`).join("")}</nav>`;
   return strip + `<p class="blurb">${wk.label}: each team's quarterback, top two backs and top four receivers, with the defense they face (rank 1 = allows the least). Players ruled out are dropped from the list; tags come from ESPN's injury report.</p>` + games.map((g) => `
     <section class="pdgame card open">
-      <header><span>${pdChip(T, g.A, "")} <b>${esc(T.by[g.A]?.short || g.A)}</b></span><span class="at">${g.state === "pre" ? "@" : `${g.as ?? ""}–${g.hs ?? ""}`}<small>${esc(ndWhen(g))}</small></span><span class="r"><b>${esc(T.by[g.H]?.short || g.H)}</b> ${pdChip(T, g.H, "")}</span></header>
+      <a class="pdhead" href="#/g/nfl/${g.id}" aria-label="Open the ${esc(g.A)} @ ${esc(g.H)} game page"><span>${pdChip(T, g.A, "")} <b>${esc(T.by[g.A]?.short || g.A)}</b></span><span class="at">${g.state === "pre" ? "@" : `${g.as ?? ""}–${g.hs ?? ""}`}<small>${esc(ndWhen(g))}</small></span><span class="r"><b>${esc(T.by[g.H]?.short || g.H)}</b> ${pdChip(T, g.H, "")}</span></a>
       <div class="pdsides"><div>${side(g.A, g.H, extras[g.id])}</div><div>${side(g.H, g.A, extras[g.id])}</div></div>
+      <div class="pdfoot"><span></span><a class="pdmore" href="#/g/nfl/${g.id}">Open game page</a></div>
     </section>`).join("");
 }
 function ndTeamsView(rows, T, wk, extras = {}) {
