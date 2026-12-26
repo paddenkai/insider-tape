@@ -1,0 +1,26 @@
+# Rebuilds data/def_streaks.json (what each defense allowed to each role, every game) for the Prop Tape player pages.
+name: Defense streaks data
+on:
+  schedule:
+    - cron: "17 11 * * *"   # ~3:17 AM Pacific, after the night's box scores post
+    - cron: "17 19 * * *"   # ~11:17 AM Pacific, picks up NFL stat corrections
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["tools/build_def_streaks.py", ".github/workflows/def-streaks.yml"]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: python tools/build_def_streaks.py data/def_streaks.json
+      - name: Commit if changed
+        run: |
+          git config user.name "prop-tape-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add data/def_streaks.json
+          git diff --cached --quiet || (git commit -m "Update defense streaks data" && git push)

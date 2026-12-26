@@ -5,7 +5,7 @@
 // errorBox, leagueSeg, wireLeague, playersCache, playerSort, playerQ, PCOLS, ESPN_API.
 
 let pdView = store.get("props.pview", "tonight"), pdTeam = store.get("props.pteam", "");
-let _pdTeams = null, _pdSlate = null, _pdPos = null, _pdDvp = null;
+let _pdTeams = null, _pdSlate = null, _pdPos = null, _pdDvp = null, _pdDs = null;
 
 const PD_COLORS = {"ATL":["c8102e","fdb927"],"BOS":["008348","ffffff"],"BKN":["000000","ffffff"],"CHA":["008ca8","1d1060"],"CHI":["ce1141","000000"],"CLE":["860038","bc945c"],"DAL":["0064b1","bbc4ca"],"DEN":["0e2240","fec524"],"DET":["1d428a","c8102e"],"GS":["fdb927","1d428a"],"HOU":["ce0e2d","000000"],"IND":["0c2340","ffd520"],"LAC":["12173f","c8102e"],"LAL":["552583","fdb927"],"MEM":["5d76a9","12173f"],"MIA":["98002e","000000"],"MIL":["00471b","eee1c6"],"MIN":["266092","79bc43"],"NO":["0a2240","b4975a"],"NY":["1d428a","f58426"],"OKC":["007ac1","ef3b24"],"ORL":["0150b5","9ca0a3"],"PHI":["1d428a","e01234"],"PHX":["29127a","e56020"],"POR":["e03a3e","000000"],"SAC":["5a2d81","6a7a82"],"SA":["000000","c4ced4"],"TOR":["d91244","000000"],"UTAH":["4e008e","79a3dc"],"WSH":["e31837","002b5c"]};   // ESPN team colors (ESPN's /teams endpoint can't be read from a browser)
 async function pdTeamsInfo() {
@@ -119,7 +119,10 @@ function pdTonight(rows, T, slate, extras) {
     const ps = all.filter((r) => !isOut(r)).sort((a, b) => (st ? (st.has(nkey(b.name)) - st.has(nkey(a.name))) : 0) || b.mpg - a.mpg).slice(0, 10);
     const outs = all.filter(isOut);
     const otherOut = Object.entries(ex?.inj?.[ab] || {}).filter(([k, i]) => /out/i.test(i.s) && !all.some((r) => nkey(r.name) === k));
-    return `<h4 class="pdside">${pdChip(T, ab)} ${esc(T.by[ab]?.name || ab)}</h4>` + (ps.map((r, i) => pdRow(r, T, slate, false, ex).replace('class="pdrow"', `class="pdrow${i >= 6 ? " xtra" : ""}"`)).join("") || `<p class="note">No player numbers yet.</p>`)
+    const oppAb = slate.opp[ab]?.vs, D = _pdDs;
+    const dh = D && oppAb && typeof dsHeadlines === "function" ? DS_CARD_ROLES.nba.flatMap((pp) => dsHeadlines(D, "nba", oppAb, pp, 4).slice(0, 2).map((x) => ({ ...x, pp }))).sort((a, b) => b.score - a.score).slice(0, 3) : [];
+    const dline = dh.length ? `<div class="dschips card-ds"><span class="dslead">${esc(oppAb)} D has allowed</span>${dh.map((x) => dsChip(x, x.pp, "nba")).join("")}</div>` : "";
+    return `<h4 class="pdside">${pdChip(T, ab)} ${esc(T.by[ab]?.name || ab)}</h4>${dline}` + (ps.map((r, i) => pdRow(r, T, slate, false, ex).replace('class="pdrow"', `class="pdrow${i >= 6 ? " xtra" : ""}"`)).join("") || `<p class="note">No player numbers yet.</p>`)
       + (outs.length || otherOut.length ? `<p class="pdout"><b>Out:</b> ${[...outs.map((r) => `<a href="#/p/${encodeURIComponent(r.key)}">${esc(r.name)}</a>${ex.inj[ab][nkey(r.name)].why ? ` (${esc(ex.inj[ab][nkey(r.name)].why.toLowerCase())})` : ""}`), ...otherOut.map(([k, i]) => esc(k.replace(/\b\w/g, (c) => c.toUpperCase())) + (i.why ? ` (${esc(i.why.toLowerCase())})` : ""))].join(", ")}</p>` : "");
   };
   const games = sel ? slate.games.filter((g) => g.id === sel) : slate.games;
@@ -171,6 +174,7 @@ async function renderPlayersDir() {
   wireLeague(main);
   let T, slate, rows;
   try {
+    _pdDs = typeof dsLoad === "function" ? await dsLoad().catch(() => null) : null;
     _pdDvp = _pdDvp || await site("nba:dvp").then((d) => d?.teams ? d : null).catch(() => null);
     [playersCache, T, slate] = await Promise.all([playersCache || rest("props_players?select=key,name,team,gp,mpg,ppg,rpg,apg,tpg&limit=2000"), pdTeamsInfo(), pdSlate().catch(() => ({ games: [], opp: {}, label: "Tonight" })), pdPositions().catch(() => null)]);
     rows = playersCache.filter((r) => r.gp >= 3);

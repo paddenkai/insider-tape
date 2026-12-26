@@ -5,6 +5,7 @@
 // store, errorBox, leagueSeg, wireLeague, playerQ, nflCache, nflDef, nflRole, NROLE, ESPN_API, pdChip.
 
 const ND_COLORS = {"ARI":["a40227","ffffff"],"ATL":["a71930","000000"],"BAL":["29126f","000000"],"BUF":["00338d","d50a0a"],"CAR":["0085ca","000000"],"CHI":["0b1c3a","e64100"],"CIN":["fb4f14","000000"],"CLE":["472a08","ff3c00"],"DAL":["002a5c","b0b7bc"],"DEN":["0a2343","fc4c02"],"DET":["0076b6","bbbbbb"],"GB":["204e32","ffb612"],"HOU":["021018","eb0028"],"IND":["003b75","ffffff"],"JAX":["007487","d7a22a"],"KC":["e31837","ffb612"],"LV":["000000","a5acaf"],"LAC":["0080c6","ffc20e"],"LAR":["003594","ffd100"],"MIA":["008e97","fc4c02"],"MIN":["4f2683","ffc62f"],"NE":["002a5c","c60c30"],"NO":["d3bc8d","000000"],"NYG":["003c7f","c9243f"],"NYJ":["115740","ffffff"],"PHI":["06424d","000000"],"PIT":["000000","ffb612"],"SF":["aa0000","b3995d"],"SEA":["002a5c","69be28"],"TB":["bd1c36","3e3a35"],"TEN":["4495d2","001532"],"WSH":["5a1414","ffb612"]};   // ESPN team colors (ESPN's /teams endpoint can't be read from a browser)
+let _ndDs = null;
 let ndView = store.get("props.nview", "week"), ndTeam = store.get("props.nteam", "");
 let _ndTeams = null, _ndWeek = null;
 const ND_STATS = {
@@ -66,7 +67,9 @@ function ndWeekView(rows, T, wk, extras = {}) {
   const sel = wk.games.find((g) => g.id === ndGame) ? ndGame : "";
   const side = (ab, oppAb, ex) => {
     const outs = rows.filter((r) => r.team === ab && r.gp >= 2 && /out|injured reserve|doubtful/i.test(ex?.inj?.[ab]?.[nkey(r.name)]?.s || ""));
-    return `<h4 class="pdside">${pdChip(T, ab)} ${esc(T.by[ab]?.name || ab)}</h4>${ndDefLine(oppAb).replace("nddef", "nddef faces")}`
+    const dh = _ndDs && typeof dsHeadlines === "function" ? DS_CARD_ROLES.nfl.flatMap((pp) => dsHeadlines(_ndDs, "nfl", oppAb, pp, 3).slice(0, 2).map((x) => ({ ...x, pp }))).sort((a, b) => b.score - a.score).slice(0, 3) : [];
+    const dline = dh.length ? `<div class="dschips card-ds"><span class="dslead">${esc(oppAb)} D has allowed</span>${dh.map((x) => dsChip(x, x.pp, "nfl")).join("")}</div>` : "";
+    return `<h4 class="pdside">${pdChip(T, ab)} ${esc(T.by[ab]?.name || ab)}</h4>${ndDefLine(oppAb).replace("nddef", "nddef faces")}${dline}`
       + (ndCore(rows, ab, ex).map((r) => ndRow(r, T, wk, false, ex)).join("") || `<p class="note">No player numbers yet.</p>`)
       + (outs.length ? `<p class="pdout"><b>Out or doubtful:</b> ${outs.map((r) => `<a href="#/n/${encodeURIComponent(r.key)}">${esc(r.name)}</a> (${esc(ex.inj[ab][nkey(r.name)].s.toLowerCase())})`).join(", ")}</p>` : "");
   };
@@ -138,6 +141,7 @@ async function renderNflPlayersDir() {
     nflCache = pl; nflDef = df;
     rows = nflCache.filter((r) => r.gp >= 1);
   } catch (e) { $("#plist").innerHTML = errorBox(e); return; }
+  _ndDs = typeof dsLoad === "function" ? await dsLoad().catch(() => null) : null;
   const extras = {};
   await Promise.all(wk.games.filter((g) => g.state !== "post").map(async (g) => { extras[g.id] = await pdGameExtra("nfl", g).catch(() => null); }));
   const draw = () => {
