@@ -1,0 +1,22 @@
+name: probe nba stats
+on:
+  push:
+    branches: [probe-nbastats]
+permissions:
+  contents: write
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          H=(-H "User-Agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36" -H "Referer: https://www.nba.com/" -H "Origin: https://www.nba.com" -H "Accept: application/json, text/plain, */*" -H "x-nba-stats-origin: stats" -H "x-nba-stats-token: true")
+          {
+          for u in "https://stats.nba.com/stats/synergyplaytypes?LeagueID=00&PerMode=PerGame&PlayType=PRBallHandler&PlayerOrTeam=P&SeasonType=Regular%20Season&SeasonYear=2026-27&TypeGrouping=offensive" \
+                   "https://stats.nba.com/stats/synergyplaytypes?LeagueID=00&PerMode=PerGame&PlayType=PRBallHandler&PlayerOrTeam=T&SeasonType=Regular%20Season&SeasonYear=2026-27&TypeGrouping=defensive" \
+                   "https://stats.nba.com/stats/leaguedashptstats?College=&Conference=&Country=&DateFrom=&DateTo=&Division=&DraftPick=&DraftYear=&GameScope=&Height=&LastNGames=0&LeagueID=00&Location=&Month=0&OpponentTeamID=0&Outcome=&PORound=0&PerMode=PerGame&PlayerExperience=&PlayerOrTeam=Player&PlayerPosition=&PtMeasureType=Possessions&Season=2026-27&SeasonSegment=&SeasonType=Regular%20Season&StarterBench=&TeamID=0&VsConference=&VsDivision=&Weight="; do
+            echo "== $u"; curl -s -m 40 -o out.json -w "%{http_code} %{size_download}\n" "$u" "${H[@]}"; head -c 600 out.json; echo; done
+          } > probe-result.txt 2>&1
+          cat probe-result.txt
+          git config user.name probe; git config user.email probe@users.noreply.github.com
+          git add probe-result.txt && git commit -m "probe result" && git push
